@@ -266,8 +266,10 @@ only what was added. No generated trailers.
 
 ## Testing
 
-There are no unit tests. Verify by driving a real browser — the selection/Range handling is where
-bugs live. Playwright **blocks `file://`**, so serve over http:
+`python3 -m unittest discover -s tests` covers the Python side — asset modes, the href scanner,
+the JSON escaping — in 0.04 s. The browser behaviour has no unit tests: verify it by driving a
+real browser, because the selection/Range handling is where bugs live. Playwright **blocks
+`file://`**, so serve over http:
 
 ```sh
 python3 render.py README.md --no-open --out demo.html
