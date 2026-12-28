@@ -20,10 +20,11 @@ nb architecture.md
 ## Why this one
 
 - **One HTML file.** No server, no browser extension, no package install and no
-  build step — the CLI uses only the Python 3 standard library. CSS, JS, and local
-  images are all inlined into the page; the markdown → HTML step runs in the
-  browser, loading marked + highlight.js from a CDN, and dictation fetches its
-  speech model the same way.
+  build step — the CLI uses only the Python 3 standard library. Local images are
+  inlined into the page; the markdown → HTML step runs in the browser, loading
+  marked + highlight.js from a CDN, and dictation fetches its speech model the
+  same way. The page's own CSS and JS are linked from jsDelivr too, so they are
+  not carried in the file; `--inline-js-css` puts them back in, offline-safe.
 - **Works in any browser** — including the ones embedded in terminals like cmux, or
   an IDE preview pane. It's just an HTML file.
 - **Output built for agents.** Notes are quote-anchored, never line-numbered, so the
@@ -43,9 +44,14 @@ versions from jsDelivr over HTTPS:
 | `marked-highlight@2.2.4` | wires highlight.js into marked |
 | `marked-gfm-heading-id@4.1.5` | heading `id` slugs |
 | tinyasr model (~33 MB) + language-ID blob (~3.9 MB) | dictation only, fetched when the page opens |
+| notabene's own `styles.css`, `annotate.css`, `annotate.js`, `tinyasr-client.js` | the page's look, the annotation layer, dictation — linked from jsDelivr's GitHub endpoint (a commit sha or tag via `NOTABENE_ASSET_BASE`, `@main` by default) |
 
 They are blocking `<script>` tags, so nothing renders until they land — after that the browser
-caches them like any other CDN asset. HTML files (`nb page.html`) fetch nothing at all.
+caches them like any other CDN asset. `--inline-js-css` inlines notabene's four assets instead,
+leaving only the parser/highlighter CDN requests — the page then renders offline (raw markdown
+fallback) and from `file://` without a network.
+
+`nb page.html` also links those four; nothing else is fetched.
 
 ## Annotating
 
@@ -119,13 +125,16 @@ same copy format. Useful when an agent hands you an HTML artifact instead of mar
 ## Flags
 
 ```
-nb <file.md|file.html> [--no-open] [--no-annotate] [--out <path>]
+nb <file.md|file.html> [--no-open] [--no-annotate] [--out <path>] [--inline-js-css]
 ```
 
 - `--no-open` — print the generated path instead of opening a browser
 - `--no-annotate` — plain rendered HTML, no annotation layer (the page still parses
   the markdown from the CDN; only the layer is dropped)
 - `--out <path>` — write to a specific path instead of a temp dir
+- `--inline-js-css` — inline `styles.css`, `annotate.css`, `annotate.js` and
+  `tinyasr-client.js` into the page instead of linking them from jsDelivr (see
+  below); the page then works offline and from `file://`
 
 ## Layout
 

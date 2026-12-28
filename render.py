@@ -6,6 +6,7 @@ dependencies: Python's standard library reads the file, hashes it and inlines
 local images. The browser assets are plain files next to this script.
 
 Usage: nb <file.md|file.html> [--no-open] [--no-annotate] [--out <path>]
+           [--inline-js-css]
 """
 
 from __future__ import annotations
@@ -58,6 +59,15 @@ PAGE_BOOT = _read_asset("pageBoot.js")
 # classic script ending with window.__notabeneDictate = dictate.
 DICTATE_SRC = _read_asset_or_empty(
     "tinyasr-client.js", "dictation unavailable"
+)
+
+# The page links the browser assets from jsDelivr's GitHub endpoint rather than
+# inlining them, so an `--out` page carries ~85 KB less than the markdown it
+# renders. raw.githubusercontent.com is not usable for this: it serves
+# text/plain with nosniff. Override the ref (a tag or sha) for a pinned build.
+ASSET_BASE = os.environ.get(
+    "NOTABENE_ASSET_BASE",
+    "https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/",
 )
 
 
@@ -326,6 +336,7 @@ def main(argv: list[str]) -> int:
     args = argv[1:]
     no_open = "--no-open" in args
     no_annotate = "--no-annotate" in args
+    inline_assets = "--inline-js-css" in args
     out_path = None
     if "--out" in args:
         out_idx = args.index("--out")
@@ -340,7 +351,7 @@ def main(argv: list[str]) -> int:
 
     if not file_arg:
         sys.stderr.write(
-            "usage: nb <file.md|file.html> [--no-open] [--no-annotate] [--out <path>]\n"
+            "usage: nb <file.md|file.html> [--no-open] [--no-annotate] [--out <path>] [--inline-js-css]\n"
         )
         return 1
 
@@ -393,12 +404,24 @@ def main(argv: list[str]) -> int:
                     html = head + html
             # <-escape so a hostile path can't smuggle a </script> in.
             file_js = _js_json(display_path)
-            inject = (
-                f"\n<style>{ANNOTATE_CSS}</style>\n"
-                f"<script>Object.assign(document.body.dataset,{{mdFile:{file_js},mdHash:\"{hash_hex}\"}});</script>\n"
-                + (f"<script>{DICTATE_SRC}</script>\n" if DICTATE_SRC else "")
-                + f"<script>{ANNOTATE_JS}</script>\n"
+            dataset = (
+                "<script>Object.assign(document.body.dataset,"
+                f"{{mdFile:{file_js},mdHash:\"{hash_hex}\"}});</script>\n"
             )
+            if inline_assets:
+                inject = (
+                    f"\n<style>{ANNOTATE_CSS}</style>\n"
+                    + dataset
+                    + (f"<script>{DICTATE_SRC}</script>\n" if DICTATE_SRC else "")
+                    + f"<script>{ANNOTATE_JS}</script>\n"
+                )
+            else:
+                inject = (
+                    f'\n<link rel="stylesheet" href="{ASSET_BASE}annotate.css">\n'
+                    + dataset
+                    + f'<script src="{ASSET_BASE}tinyasr-client.js"></script>\n'
+                    + f'<script src="{ASSET_BASE}annotate.js"></script>\n'
+                )
             lower = html.lower()
             i = lower.rfind("</body>")
             if i == -1:
@@ -412,13 +435,33 @@ def main(argv: list[str]) -> int:
         md_js = _js_json(src)
         img_js = _js_json(image_map(src, md_dir))
         boot = f"{PAGE_BOOT}\nwindow.__notabenePageBoot({md_js},{img_js});"
+        if inline_assets:
+            head_css = f"<style>{CSS}{'' if no_annotate else ANNOTATE_CSS}</style>"
+        else:
+            head_css = f'<link rel="stylesheet" href="{ASSET_BASE}styles.css">'
+            if not no_annotate:
+                head_css += (
+                    f'\n<link rel="stylesheet" href="{ASSET_BASE}annotate.css">'
+                )
+        if no_annotate:
+            layer_js = ""
+        elif inline_assets:
+            layer_js = (
+                (f"<script>{DICTATE_SRC}</script>\n" if DICTATE_SRC else "")
+                + f"<script>{ANNOTATE_JS}</script>"
+            )
+        else:
+            layer_js = (
+                f'<script src="{ASSET_BASE}tinyasr-client.js"></script>\n'
+                f'<script src="{ASSET_BASE}annotate.js"></script>'
+            )
         html = f"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{_esc(title)}</title>
-<style>{CSS}{"" if no_annotate else ANNOTATE_CSS}</style>
+{head_css}
 </head>
 <body data-md-file="{_esc(display_path)}" data-md-hash="{hash_hex}">
 <article class="markdown-body"></article>
@@ -427,7 +470,7 @@ def main(argv: list[str]) -> int:
 <script src="{CDN['markedHighlight']}"></script>
 <script src="{CDN['headingId']}"></script>
 <script>{boot}</script>
-{"" if no_annotate else (f"<script>{DICTATE_SRC}</script>\n" if DICTATE_SRC else "") + f"<script>{ANNOTATE_JS}</script>"}
+{layer_js}
 </body>
 </html>"""
 

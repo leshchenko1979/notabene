@@ -50,9 +50,10 @@ from disk cache. **Unresolved**: the CDN serves `max-age=600` and revalidates (`
 
 **The five assets must stay siblings of `render.py`.** `SCRIPT_DIR = os.path.realpath(__file__)`
 (`render.py:23`) and the assets are read at import time (`_read_asset`, `render.py:44-47`), so
-copying `render.py` alone exits 1 before argument parsing. They are inlined as **text**: none may
-contain a literal `</script>` (or `<!--`), none can close over module scope, none may be an ES
-module (see Landmines). The other four are required and `render.py` exits 1 without them.
+copying `render.py` alone exits 1 before argument parsing. With `--inline-js-css` they are inlined
+as **text**: none may contain a literal `</script>` (or `<!--`), none can close over module scope,
+none may be an ES module (see Landmines). The other four are required and `render.py` exits 1
+without them.
 
 `ln -s "$PWD/render.py" ~/.local/bin/nb` is the checkout install and makes edits live with no
 install step; nothing is fetched from a package registry, notabene is not published to one, so do
@@ -74,7 +75,7 @@ The page fetches its own parser; the four tags are pinned and blocking:
 `highlight.js@11/lib/common.min.js` is a broken Terser output full of `require("./core")` (2.6 KB) —
 unusable in a page. Do not switch back.
 
-**Boot and its call share one inline script.** `render.py:429` emits a single
+**Boot and its call share one inline script.** `render.py` emits a single
 `<script>{PAGE_BOOT}\nwindow.__notabenePageBoot(mdJs, imgJs);</script>` right after the four tags —
 `pageBoot.js` defines the entry point *and* calls it in the same tag; no `async`, no `defer`, so
 order is parsing order. `annotate.js` follows in document order and the article must already be
@@ -83,6 +84,15 @@ populated when it runs: marks wrap into real text nodes. The parser config (`gfm
 `setOptions({gfm:true, breaks:false})`, the `<img src alt title>` renderer) lives in `pageBoot.js`;
 keep a change equivalent.
 
+**The page's own four assets are linked, not inlined, by default.** `styles.css`, `annotate.css`,
+`annotate.js` and `tinyasr-client.js` are emitted as `<link>`/`<script src>` pointing at
+`ASSET_BASE` — `https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/` by default, overridable
+with the `NOTABENE_ASSET_BASE` environment variable (point it at a tag or sha for a pinned build;
+jsDelivr caches `@main` for 12 h). `--inline-js-css` puts them back in as text — that is the
+offline/`file://` mode, and the one that re-enables the `</script>`-in-source rule. Never link from
+`raw.githubusercontent.com`: it serves `text/plain` with `X-Content-Type-Options: nosniff`, so the
+browser refuses the script.
+
 **The anchors stay valid because the characters never move.** There is no text snapshot: offsets are
 computed live from the article (`textIndex()`, `charOffset()`, `annotate.js:142-160`), marking wraps
 characters without changing them (`:167-176`), and `rangeFromOffsets()` rebuilds the index per note.
@@ -90,8 +100,10 @@ Anything that rewrites the article's text — or walks it without skipping UI no
 every stored anchor.
 
 **Offline is a designed state, not a bug.** If any CDN script failed to load the boot script must
-not throw: it catches and puts the raw markdown into `<pre class="notabene-raw">` (the layer still
-mounts on it). Leave that fallback — the alternative is a dead page and an uncaught error.
+not throw: it catches and puts the raw markdown into `<pre class="notabene-raw">` (with
+`--inline-js-css` the layer still mounts on it). Leave that fallback — the alternative is a dead
+page and an uncaught error. On the default (linked) path the annotate layer is itself a jsDelivr
+request, so a fully offline page is unannotatable — that is what `--inline-js-css` is for.
 
 **The markdown source and image map are JSON literals** with `<` rewritten to `\u003c`
 (`json.dumps(x).replace("<", "\\u003c")`), same for the file path — never a `<script
