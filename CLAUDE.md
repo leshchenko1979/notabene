@@ -55,21 +55,21 @@ thing is four `.mjs` files that concatenate strings. A change that adds
 infrastructure needs to earn it.
 
 Dictation is the one thing downloaded at runtime: `tinyasr-client.mjs` fetches
-~35 MiB (WASM + VAD + model) from the tinyasr CDN and vendors none of it. A
+~33.4 MB of model plus ~3 MB of WASM/VAD/hints from the tinyasr CDN and vendors none of it. A
 runtime fetch is not a package dependency, but it is a real download — name it in
 docs rather than letting the next reader discover it.
 
-**The model is not cached between opens.** Measured over three consecutive opens
-in one Chromium profile (CDP `Network.loadingFinished` + `fromDiskCache`): the
-31.87 MB model is fetched in full every time — run 2 and run 3 both paid 31.87 MB
-with `fromDiskCache=False`. The small assets are erratic rather than reliably
-cached: the WASM (0.29 MB) and paragraph hints (0.68 MB) came from disk cache on
-runs 2 and 3, while the VAD (1.85 MB) was cached on run 2 and re-fetched on
-run 3. Total wire: 34.69 MB first open, then 31.87 and 33.72 MB. The CDN serves
-`cache-control: max-age=600` on all four assets and revalidates (`304`) on
-`If-None-Match` — the browser is simply not keeping every entry. That is the
-scale's cost, not a bug in the client; keeping the model across opens would need
-the Cache Storage API, which is a different piece of machinery.
+**The model is not cached between opens.** Measured over two opens in one
+Chromium profile (CDP `Network.loadingFinished`, `encodedDataLength` per
+request): the model is fetched in full every time — open 1 paid 33,419,713 B,
+open 2 paid 33,419,492 B for `en-ru-uk.tzf.gz` while the WASM (304,485 B), VAD
+(1,938,141 B) and paragraph hints (715,480 B) were served from disk cache at 0
+wire bytes. Total wire: **36.38 MB** on the first open, **33.42 MB** on the next.
+The response headers say `content-length: 33400935` for the model (33.4 MB).
+The CDN serves `cache-control: max-age=600` and revalidates (`304`) on
+`If-None-Match`; the browser simply does not retain an entry that large. That is
+the scale's cost, not a bug in the client; keeping the model across opens would
+need the Cache Storage API, which is a different piece of machinery.
 
 ## Layout
 
@@ -78,7 +78,7 @@ the Cache Storage API, which is a different piece of machinery.
 | `render.mjs` | CLI entry. Markdown → HTML, injects CSS + JS, opens browser. |
 | `styles.mjs` | Exports `CSS` — document styling, light + dark via `prefers-color-scheme`. |
 | `annotate.mjs` | Exports `ANNOTATE_CSS` + `ANNOTATE_JS` — the client annotation layer. |
-| `tinyasr-client.mjs` | On-device dictation. tinyasr WASM + model fetched from the CDN at runtime (the model on every open). Exports `boot`/`loadModel`/`record`/`transcribe`; no build step, nothing vendored. |
+| `tinyasr-client.mjs` | On-device dictation, live. tinyasr WASM + model fetched from the CDN at runtime (the model on every open). Exports `boot`/`loadModel`/`listen`/`wordsToText`; no build step, nothing vendored. |
 
 `annotate.mjs` writes its client code as a **real function**, then stringifies it
 on export (`"(" + client.toString() + ")();"`). This keeps it readable and free
@@ -143,15 +143,44 @@ explicit, terminal act that ends the review pass and re-renders.
 the machine, and there is no server to run. Recognition is **single-threaded on
 purpose**: tinyasr's threaded build needs `SharedArrayBuffer`, which needs
 COOP/COEP headers and a service worker — exactly the infrastructure this
-project refuses. The WASM, VAD, optional paragraph hints and model (~35 MiB in
-all, 31.9 MiB of it the model) are fetched from
+project refuses. The WASM, VAD, optional paragraph hints and model (~3 MB of
+engine, 33.4 MB of model) are fetched from
 `https://dkaraush.github.io/tinyasr`, never vendored — and the model is fetched
 again on every open, since the browser will not hold a cache entry that large
-(see Project intent). The engine
-runs in a Worker built from a Blob URL. The transcript is inserted at the caret
-of the textarea and saved through the same `save()` path as typed text. If the
-fetch fails or the page has no `MediaRecorder`, the button says why and the
-annotation layer keeps working.
+(see Project intent). The engine runs in a Worker built from a Blob URL.
+
+**It transcribes live.** The microphone is read at the device's own rate by an
+AudioWorklet that resamples to 16 kHz (3-tap average then linear interpolation)
+and posts 640-sample (40 ms) pieces; the main thread pushes each piece into an
+open tinyasr **session**, and the page renders what comes back: `partial`
+events are the in-flight guess — they arrive continuously, while `commit` trails
+far behind (seconds later), so the live line is driven by `partial` exactly as
+upstream renders it — and the words settle at Stop. The composer shows the running text as you speak and the Stop press
+flushes and leaves the final text in the textarea at the caret, replacing the
+preview; it saves through the same `save()` path as typed text. Audio spoken
+before the model has finished downloading is queued (40 ms chunks) and pushed
+into the session as soon as the model is ready — the fetch starts on the press,
+in parallel with the permission prompt — so the first seconds of an utterance
+are not lost while ~33 MB arrives, and the download's MB/% progress bar still
+shows in the composer's `[data-dl]` box.
+
+**One MediaStream per page, not per press.** The stream (and the AudioContext /
+worklet) is cached in the module and reused; `getUserMedia` is called once —
+measured: one call across two Dictate presses, and the track stays `live` after
+Stop. The exception is a track that has ended (device unplugged, or the user
+stopped it from the browser's toolbar), where the client asks again. That
+reuse is what stops Chrome re-prompting on every Dictate press *within* a page.
+Across page opens the grant is Chrome's **per-origin** policy: over
+`http://localhost` Chrome remembers it and does not re-ask; over `file://` it
+does not remember, so every open asks once. (`file://` is still a secure context
+in Chromium — `isSecureContext` is true and `mediaDevices` exists — so dictation
+works there; it is the remembered grant that is missing. There is no server to
+fix that — project law forbids adding one, and `md` opens the rendered temp file
+as `file://`.)
+
+If getUserMedia is denied, or the page has no AudioWorklet, or the fetch fails,
+the Dictate button says so ("Mic blocked" / "Dictation failed" plus a toast) and
+the annotation layer keeps working.
 
 ## Landmines
 
@@ -183,8 +212,36 @@ inline code look broken into segments. Fixed with
 whole recording, reports progress, and commits **zero words** — the transcript
 comes back empty with no error. The session API
 (`tinyasr_session_new`/`push`/`finish`) on identical audio yields the words, and
-it is the path a live mic uses anyway. Words arrive in `commit` events; `eou`
-carries only utterance punctuation (`at`, `p`), never text.
+it is the path a live mic uses anyway. Events seen from the streaming session:
+`partial` (with `open` and `tail` word lists) carries the running text and is the
+**only** thing that arrives early — `commit` lands late (measured: the sentence
+was complete in the textarea from `partial`s at 11.8 s, and `commit` with its 7
+words only arrived at 19.1 s), so the live line must be driven by `partial`.
+`commit` (which appends words and clears the in-flight line), `replace`, and
+`eou` are all handled; `eou` carries only utterance punctuation (`at`, `p`),
+never text. Each `partial` **replaces** the whole in-flight line (open + tail),
+it does not append.
+
+**The AudioWorklet module must be loaded from a `data:` URL, not a `blob:` URL.**
+Over `http://localhost` both work; over `file://` Chromium rejects the blob with
+"Unable to load a worklet's module." and dictation dies at the press. `md` opens
+the rendered page as `file://`, so the blob form was broken where it matters
+most. Measured in one browser: `file://` blob → error, `data:` → OK; `http://`
+both → OK.
+
+**The AudioContext must be created at the device rate, not 16 kHz.** A 16 kHz
+context over a 48 kHz input delivers silence on some setups; the worklet does
+the downsample. Resampling lives in the worklet (3-tap average, then linear
+interpolation), and pieces are exactly 640 samples = 40 ms at 16 kHz.
+
+**The "raw mic is silent, ask again with processing" probe must be per page.**
+A `getUserMedia` retry on each utterance looks harmless and re-triggers the
+permission path mid-note (measured: 2 `getUserMedia` calls for 2 utterances
+instead of 1). It now fires at most once per page.
+
+**Don't stop the MediaStream tracks on Stop.** Stopping them is what forces a
+fresh `getUserMedia` (and prompt) on the next press. The track stays live for
+the page; only a track that has *ended* is re-acquired.
 
 **`tinyasr-client.mjs` is ESM in the repo and a classic script in the page.**
 `render.mjs` strips `export` before inlining, and only two patterns are
