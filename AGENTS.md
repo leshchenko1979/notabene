@@ -1,304 +1,267 @@
 # notabene
 
-## What this is
+A CLI (`nb foo.md`) renders a Markdown file to a styled HTML page in a temp dir, opens it and adds an
+annotation layer: select text, leave notes, copy the set back out as markdown for a coding agent.
+`.html` files open **as-is** with only the layer injected. The markdown is parsed **in the page** from
+four pinned CDN `<script>` tags; dictation downloads its model.
 
-A CLI (`nb foo.md`) renders a Markdown file to a **single styled HTML file** in a temp dir, opens it
-in the browser, and adds an annotation layer: select text, leave notes, copy the set back out as
-markdown to paste into a coding agent. `.html` files work too — opened **as-is** with only the layer
-injected. One file, not self-contained: the markdown is parsed **in the page** from four pinned CDN
-`<script>` tags, and dictation downloads its model.
+README owns user-facing behaviour, the flags and the copy-format sample; this file is constraints.
+Lines marked *measured* are observations from a run, not rules.
 
-`nb <file.md|file.html> [--no-open] [--no-annotate] [--out <path>]`. README owns user-facing
-behaviour and the copy-format sample; this file is constraints.
-
-## Why it exists
+## The loop, and what must not break
 
 **An agent writes a doc → you read it in the browser → you tell the agent what's wrong.** The copy
-output *is the product* — the one part an agent ever sees; if the format is wrong nothing else
-matters. `build()` in `annotate.js` serialises it: `Feedback on <path> (N notes)`, numbered `§
-Section` blocks with a 3-space `> "quote"`, `General` last. Format changes belong there and nowhere
-else.
+output *is the product*; `build()` (`annotate.js:475`) is the only place it changes —
+`Feedback on <path> (N notes)`, numbered `§ Section` blocks with a 3-space `> "quote"`, `General`
+last, `(no section)` under no heading (`:484`), quotes over 240 chars elided to head 150 + ` … ` +
+tail 70 (`trim`, `:470-473`).
 
-A note must survive the agent rewriting the doc, so it is anchored by quoted text, and a table-cell
-quote also names its row and column — the table's first column and header row. Style dark mode as
-well as light; most reading happens there.
+**Persistence is keyed by a hash of the source bytes, not by quoted text.** `data-md-hash` on `<body>`
+keys `localStorage` (`:24-25`), anchors are character offsets, and `restore()` **drops** any note
+whose recomputed range text no longer equals its stored quote (`:363`). "Quote-anchored" is the **copy
+format** only — re-anchoring onto a rewritten doc is deliberately not built (last section). A
+table-cell quote names its row and column (`cellOf`, `:211`). Style dark mode as well as light.
 
-## Project intent
+## Scope: light by design
 
-A **small open-source project**, deliberately: the idea is the copy-paste loop above, not a markdown
-annotator. Bias toward **light** — no framework, no server, **zero third-party dependencies**:
-Python's standard library reads the file, hashes it and inlines local images; the markdown → HTML
-step runs in the browser. An added dependency or build step is a scope change: justify it against
-that loop. A runtime fetch is not a package dependency but is still a real download — name it in
-docs.
+**Zero third-party dependencies, no framework, no build step**: the standard library reads, hashes and
+inlines; markdown → HTML runs in the browser. An added dependency or build step is a scope change —
+justify it against the loop. A runtime fetch is not a package dependency but is still a real
+download: name it in docs.
 
-**The model is not cached between opens**: 34.69 MiB then 31.87 MiB on the wire across two opens in
-one Chromium CDP profile — the 33 MB `en-ru-uk.tzf.gz` re-fetched in full while WASM/VAD/hints came
-from disk cache. **Unresolved**: the CDN serves `max-age=600` and revalidates (`304`).
+*measured*: the dictation model is **not cached between opens** (numbers in README). **Unresolved**:
+the CDN serves `max-age=600` and revalidates (`304`).
 
-## Layout & the live checkout
+## Layout
 
 | File | Role |
 | --- | --- |
-| `render.py` | CLI entry: reads + hashes the markdown, resolves `displayPath`, inlines local images into a lookup map, emits the page whose boot script parses the markdown, opens the browser. |
+| `render.py` | CLI entry: reads + hashes the markdown, resolves `_display_path`, inlines local images into a lookup map, emits the page whose boot script parses the markdown, opens the browser. |
 | `styles.css` | Document styling, light + dark via `prefers-color-scheme`. |
-| `annotate.css` | Client annotation layer styling. |
-| `annotate.js` | Client annotation layer — a plain classic-script IIFE inlined verbatim into the page. |
-| `pageBoot.js` | Parser boot: defines `window.__notabenePageBoot(md, images)`, parses with marked + highlight.js from the CDN, falls back to `<pre class="notabene-raw">` on failure. |
-| `tinyasr-client.js` | On-device dictation — a classic script ending `window.__notabeneDictate = dictate;`, the page contract. |
+| `annotate.css` | Client annotation layer styling, and the `--anno-*` token set. |
+| `annotate.js` | Client annotation layer — plain classic-script IIFE; linked by default, inlined only under `--inline-js-css`. |
+| `pageBoot.js` | Parser boot: defines `window.__notabenePageBoot(md, images)`, parses with marked + highlight.js from the CDN, falls back to `<pre class="notabene-raw">`. |
+| `tinyasr-client.js` | On-device dictation — a classic script whose last line is `window.__notabeneDictate = dictate;`. |
 | `skills/notabene/SKILL.md` | The render → annotate → apply loop as an installable agent skill. |
 
-**The five assets must stay siblings of `render.py`.** `SCRIPT_DIR = os.path.realpath(__file__)`
-(`render.py:23`) and the assets are read at import time (`_read_asset`, `render.py:44-47`), so
-copying `render.py` alone exits 1 before argument parsing. With `--inline-js-css` they are inlined
-as **text**: none may contain a literal `</script>` (or `<!--`), none can close over module scope,
-none may be an ES module (see Landmines). The other four are required and `render.py` exits 1
-without them.
+**The five assets must stay siblings of `render.py`.** `SCRIPT_DIR =
+os.path.dirname(os.path.realpath(__file__))` (`render.py:25`); assets are read at import time
+(`_read_asset`, `:32-40`, called `:52-55`), so copying `render.py` alone exits 1 before argument
+parsing. Keep `render.py` executable — a symlink to it breaks without the bit. `tinyasr-client.js` is
+the one asset allowed to be missing: `_read_asset_or_empty` (`:42`) returns `""` plus a warning. Under
+`--inline-js-css` the assets go in as **text**: none may contain a literal `</script>` (or `<!--`),
+none can close over module scope, none may be an ES module (see Landmines).
 
-`ln -s "$PWD/render.py" ~/.local/bin/nb` is the checkout install and makes edits live with no
-install step; nothing is fetched from a package registry, notabene is not published to one, so do
-not point anyone at npm. Keep `render.py` executable (it has a shebang); the symlink path breaks
-without it.
+## The page: built in `render.py`, parsed in the browser
 
-## Markdown parsing is in the page, from a CDN
+**Four pinned, blocking CDN tags — do not bump one casually.** `CDN` (`render.py:299-304`), emitted as
+plain `<script src>` (`:468-471`): `marked@15.0.12` → `window.marked` / class `marked.Marked`;
+`@highlightjs/cdn-assets@11.13.0` → `window.hljs`; `marked-highlight@2.2.4` →
+`window.markedHighlight.markedHighlight`; `marked-gfm-heading-id@4.1.5` →
+`window.markedGfmHeadingId.gfmHeadingId`. `@highlightjs/cdn-assets` is the only working browser build
+of hljs — `highlight.js@11/lib/common.min.js` is broken Terser output full of `require("./core")`.
 
-The page fetches its own parser; the four tags are pinned and blocking:
+**Boot and its call share one inline script** — `render.py` emits `PAGE_BOOT` with
+`window.__notabenePageBoot(mdJs, imgJs);` appended in the same tag (`:437`); no `async`/`defer`, so
+order is parsing order and the article must be populated before `annotate.js` runs.
 
-| Script (blocking `<script src>`) | Global |
-| --- | --- |
-| `cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js` | `window.marked`, class `marked.Marked` |
-| `cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.13.0/highlight.min.js` | `window.hljs` |
-| `cdn.jsdelivr.net/npm/marked-highlight@2.2.4/lib/index.umd.js` | `window.markedHighlight.markedHighlight` |
-| `cdn.jsdelivr.net/npm/marked-gfm-heading-id@4.1.5/lib/index.umd.js` | `window.markedGfmHeadingId.gfmHeadingId` |
+**The page's own four assets are linked, not inlined, by default** — `styles.css`, `annotate.css`,
+`annotate.js`, `tinyasr-client.js` as `<link>`/`<script src>` at `ASSET_BASE` (`:441-445`, `:454-456`;
+html mode `:420-423`), default `https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/` (`:68-70`),
+overridable with `NOTABENE_ASSET_BASE` (a tag or sha pins; jsDelivr caches `@main` 12 h). **No
+`integrity` attribute exists anywhere in `render.py`**, so an unpinned page runs whatever `main` holds.
+`--inline-js-css` inlines them as text — the offline/`file://` mode, and the one that makes the
+`</script>`-in-source rule bite; otherwise a CDN outage means no layer. Never link from
+`raw.githubusercontent.com`: `text/plain` + `nosniff`, refused.
 
-**`@highlightjs/cdn-assets` is the only working browser build of hljs.**
-`highlight.js@11/lib/common.min.js` is a broken Terser output full of `require("./core")` (2.6 KB) —
-unusable in a page. Do not switch back.
+**The anchors stay valid because the characters never move.** No text snapshot: offsets are computed
+live (`charOffset()` `:142`, `textIndex()` `:149`), marking wraps characters without changing them
+(`wrapRange`, `:114-124`), and `rangeFromOffsets()` (`:173`) rebuilds the index per note. Anything that
+rewrites the article's text — or walks it without skipping `inUI` — breaks every stored anchor.
 
-**Boot and its call share one inline script.** `render.py` emits a single
-`<script>{PAGE_BOOT}\nwindow.__notabenePageBoot(mdJs, imgJs);</script>` right after the four tags —
-`pageBoot.js` defines the entry point *and* calls it in the same tag; no `async`, no `defer`, so
-order is parsing order. `annotate.js` follows in document order and the article must already be
-populated when it runs: marks wrap into real text nodes. The parser config (`gfmHeadingId()`,
-`markedHighlight({emptyLangClass:"hljs", langPrefix:"hljs language-", highlight})`,
-`setOptions({gfm:true, breaks:false})`, the `<img src alt title>` renderer) lives in `pageBoot.js`;
-keep a change equivalent.
+**Offline is a designed state, not a bug.** A CDN failure must not throw: the boot script catches and
+dumps the raw markdown into `<pre class="notabene-raw">` (`pageBoot.js:49-55`). On the default path the
+layer is itself a jsDelivr request, so a fully offline page is unannotatable — that is `--inline-js-css`.
 
-**The page's own four assets are linked, not inlined, by default.** `styles.css`, `annotate.css`,
-`annotate.js` and `tinyasr-client.js` are emitted as `<link>`/`<script src>` pointing at
-`ASSET_BASE` — `https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/` by default, overridable
-with the `NOTABENE_ASSET_BASE` environment variable (point it at a tag or sha for a pinned build;
-jsDelivr caches `@main` for 12 h). `--inline-js-css` puts them back in as text — that is the
-offline/`file://` mode, and the one that re-enables the `</script>`-in-source rule. Never link from
-`raw.githubusercontent.com`: it serves `text/plain` with `X-Content-Type-Options: nosniff`, so the
-browser refuses the script.
+**The markdown source and image map are JSON literals** with `<` rewritten to `\u003c` (`_js_json`,
+`render.py:74`) — never a `<script type="text/markdown">` block, which a `</script>` would break.
 
-**The anchors stay valid because the characters never move.** There is no text snapshot: offsets are
-computed live from the article (`textIndex()`, `charOffset()`, `annotate.js:142-160`), marking wraps
-characters without changing them (`:167-176`), and `rangeFromOffsets()` rebuilds the index per note.
-Anything that rewrites the article's text — or walks it without skipping UI nodes (`inUI`) — breaks
-every stored anchor.
+**The image map is keyed by the href as marked reports it, not as the markdown spells it.**
+`scan_image_hrefs` / `image_map` (`:182`, `:281`) skip fences and code spans, inline each local file to
+a `data:` URI (missing and >20 MB get a stderr note, `:126-133`) and pass `{href: dataUri}`.
+**`norm_href`** (`:144`) masks only `<…>` and backslash escapes — not marked's full normalisation — so
+a key mismatch fails silently as a pass-through.
 
-**Offline is a designed state, not a bug.** If any CDN script failed to load the boot script must
-not throw: it catches and puts the raw markdown into `<pre class="notabene-raw">` (with
-`--inline-js-css` the layer still mounts on it). Leave that fallback — the alternative is a dead
-page and an uncaught error. On the default (linked) path the annotate layer is itself a jsDelivr
-request, so a fully offline page is unannotatable — that is what `--inline-js-css` is for.
+**`--no-annotate` keeps the CDN + boot** and drops only the annotation layer; in html mode with no
+`--out` nothing is written at all and the original file is opened in place (`:477-479`). Otherwise
+html mode is string surgery — `<meta charset="utf-8">` when none is declared, a `<base>`, a dataset
+bootstrap, the layer spliced before `</body>` (`:389-427`).
 
-**The markdown source and image map are JSON literals** with `<` rewritten to `\u003c`
-(`json.dumps(x).replace("<", "\\u003c")`), same for the file path — never a `<script
-type="text/markdown">` block, which a `</script>` in the source would break.
-
-**The image map is keyed by the href as marked reports it, not as the markdown spells it.** Python
-scans the source (inline `![alt](href)` plus `[id]: href` definitions, fenced and code spans
-skipped), inlines each local file to a `data:` URI — missing and >20 MB get a stderr note — and
-passes a `{href: dataUri}` map. marked normalises hrefs, so the scan runs `normHref` the same way; a
-key mismatch fails silently as a pass-through.
-
-**`--no-annotate` keeps the CDN + boot** — it drops only the annotation layer; **html mode is
-untouched**: no CDN, no boot, the page opens as-is with the layer injected.
+**There is no HTML sanitisation anywhere.** `pageBoot.js:45` does `article.innerHTML = m.parse(md)`,
+and marked passes raw HTML straight through — a doc from someone else can run script in a page that
+auto-presses Dictate (`annotate.js:821`), holds a per-origin mic grant and shares one `localStorage`
+origin. Treat "run `nb` on a doc you did not write" as executing that doc.
 
 ## Design decisions
 
-**Notes persist, keyed by a hash of the markdown source, not the file path.** `render.py` stamps
-`data-md-hash` on `<body>` and the client stores notes in `localStorage` under it, so restore only
-runs against a byte-identical document. The first version had **no persistence** and that was wrong:
-a doc left open for hours is normal, the browser discards the background tab, and every note is
-silently gone. A simplification may drop the UI, not the restore path. The store prunes entries
-older than 30 days and keeps the newest **40 documents** (`MAX_AGE`/`MAX_DOCS`, `annotate.js:26-27`,
-enforced `:340-350`).
+**Notes persist keyed by the hash of the markdown source**, so restore only ever runs against a
+byte-identical document; a simplification may drop the UI, not the restore path. Pruning: 30 days and
+the newest **40 documents** (`MAX_AGE`/`MAX_DOCS`, `annotate.js:26-27`; enforced `:343-348`).
 
-**The copy header's path is one the agent can act on.** `data-md-file` is relative to the `nb`
-invocation's cwd, absolute when the file is outside it — so images must be `data:` URIs: the page
-lands in a temp dir where relative paths would dangle.
+**The copy header's path is one the agent can act on.** `_display_path` (`render.py:313`) returns a
+tuple, relative to the `nb` cwd and absolute when the file is outside it — so images must be `data:`
+URIs: the page lands in a temp dir where relative paths would dangle.
 
-**html mode is string surgery, not parsing.** `<meta charset="utf-8">` when the page declares none,
-a `<base>` for relative assets (the client compensates on `#links`), a dataset bootstrap, and the
-style/script block spliced before `</body>`.
+**The annotation UI owns its palette.** `ANNOTATE_CSS` is almost all `--anno-*` variables in its own
+`:root` (`annotate.css:1-25`), mirroring styles.css (update both when theming), so the layer drops into
+arbitrary host HTML without inheriting its colours. A few literals escaped the token set — mic red
+`#c23b2b` (`:105`, `:107`), `#fff` on the filled buttons (`:129`, `:206`) and count badge (`:227`).
 
-**The annotation UI owns its palette.** `ANNOTATE_CSS` uses only `--anno-*` variables in its own
-`:root`, mirroring styles.css (update both when theming), so the layer drops into arbitrary host
-HTML without inheriting its colours.
+**The panel width lives in one CSS variable and one hard-coded JS literal.** `--anno-w: 340px`
+(`annotate.css:2`) is consumed at `:29` (`body.anno-open` padding, inside `@media (min-width: 1060px)`
+at `:28`), `:65` (the `(pointer: coarse)` panel cap) and `:135` (`.anno-panel` width); the same `340`
+is repeated in `clampLeft` (`annotate.js:551`, `innerWidth >= 1060 ? 340 : 0`). Change one without the
+other and the pill clamps against the wrong edge.
 
-**Agents must stay read-only against the doc** — editing the `.md` under an open page changes the
-hash (killing persistence) and shifts every anchor mid-comment. Applying proposed diffs is an
-explicit, terminal act.
+**Agents must stay read-only against the doc** — editing the `.md` under an open page changes the hash
+(killing persistence) and shifts every anchor mid-comment. Applying proposed diffs is an explicit,
+terminal act.
 
-**Dictation is on-device, and off the dependency list.** The composer's **Dictate** button runs
-tinyasr as WebAssembly in the page — audio never leaves the machine. Recognition is
-**single-threaded on purpose**: the threaded build needs `SharedArrayBuffer`, i.e. cross-origin
-isolation, which from a static file needs a service worker — infrastructure this project refuses.
-Engine assets (WASM, VAD, optional hints; 2.8 MiB), the model (31.9 MiB) and the language-ID blob
-(`tinylid.bin.gz`, 3.9 MiB, lazily after boot) come from `https://dkaraush.github.io/tinyasr`, never
-vendored, the model again on every open; engine and tinylid each run in their own Worker built from
-a Blob URL.
+**Dictation is on-device, and off the dependency list.** **Dictate** runs tinyasr as WebAssembly in the
+page — audio never leaves the machine — and recognition is **single-threaded on purpose**: the threaded
+build needs `SharedArrayBuffer`, i.e. cross-origin isolation, which from a static file needs a service
+worker. Assets, model and language-ID blob come from `https://dkaraush.github.io/tinyasr`, never
+vendored; engine and tinylid each run in a Worker built from a Blob URL. Sizes/caching: README.
 
-**The language is detected, not fixed.** `en-ru-uk.tzf` is the model and its three languages are the
-candidates; the client starts in `"en"`. While an utterance runs it keeps every 16 kHz chunk and
-asks **tinylid** (spoken-language ID; same wasm, own instance and model blob) at 1/2/5/10/20 s of
-**speech** (`LID_AT`; `speechOnly()` strips frames under the mic's noise floor). A differing verdict
-drops the session, opens one in the detected language and **replays the recording so far** with
-`reset: true` — live text is replaced, not appended; a language outside `LANGS` is never switched
-to. Override: `window.NOTABENE_DICTATE = {lang: "ru"}` pins one, `{auto: false}` turns detection
-off. **A switch costs a replay, and the wasm is slower than realtime** — 9.9 s of audio took **12.3
-s** of wasm (~1.2× realtime), so the live line lags the mic for the rest of that sentence. Once per
-switch; the words are the same either way.
+**The language is detected, not fixed.** `en-ru-uk.tzf`'s three languages are the candidates; the client
+starts in `"en"`. While an utterance runs it keeps every 16 kHz chunk and asks **tinylid** (spoken-ID,
+own instance and model blob) at 1/2/5/10/20 s of **speech** (`LID_AT`; `speechOnly()` strips frames
+under the noise floor). A differing verdict drops the session, opens one in the detected language and
+**replays the recording so far** with `reset: true` — replaced, not appended; a language outside
+`LANGS` is never switched to. `window.NOTABENE_DICTATE = {lang: "ru"}` pins one, `{auto: false}` turns
+detection off.
 
 **It starts with the box, transcribes live, and stops when you take over.** Opening the composer
-presses Dictate itself (`micBtn.click()`); the permission prompt — once per page — is the only gate.
-An AudioWorklet resamples the device-rate mic to 16 kHz and posts 640-sample (40 ms) pieces into an
-open tinyasr **session**; `partial` events drive the live line, and at Stop the words settle into
-the textarea at the caret through `dictSlot` — `dictSlot.show()` writes `ta.value` and toggles
-`saveBtn.disabled` directly (`annotate.js:745`, `:770`, slot built `:707-728`); `save()` (`:662`) is
-the **Add note** handler, not this path. Clicking into the textarea, typing, or Stop ends the
-utterance, and a takeover keeps the box as the user left it — the late final transcript is discarded
-rather than written over a stale pre-snapshot. Speech before the model lands is queued with a MB/%
-bar in `[data-dl]`; a first dictation never waits for tinylid.
+presses Dictate itself (`micBtn.click()`, `annotate.js:821`); the permission prompt — once per page —
+is the only gate. An AudioWorklet resamples the device-rate mic to 16 kHz and posts 640-sample (40 ms)
+pieces into an open tinyasr **session**; `partial` events drive the live line and at Stop the words
+settle into the textarea at the caret through `dictSlot.show()` (`:745`, `:770`, built by `dictStart`
+`:707-722`), which writes `ta.value` and toggles `saveBtn.disabled` directly — `save()` (`:662`) is the
+**Add note** handler, not this path. Clicking into the textarea, typing, or Stop ends the utterance
+(`dictStop`, `:731`); a takeover keeps the box as the user left it and the late final transcript is
+discarded. Speech before the model lands is queued with a MB/% bar in `[data-dl]`.
 
-**One MediaStream per page, not per press.** Stream, AudioContext and worklet are cached in the
-module; `getUserMedia` runs once (measured: one call across two presses, track still `live` after
-Stop), and only a track that has *ended* makes the client ask again. Across opens the grant is
-Chrome's **per-origin** policy: `http://localhost` remembers it, `file://` does not. If the mic is
-denied, the button says so and the layer keeps working.
+**One MediaStream per page, not per press.** Stream, AudioContext and worklet are cached in the module;
+`getUserMedia` runs once, and only a track that has *ended* re-asks — stopping the track on Stop would
+force a fresh prompt mid-note. Across opens the grant is Chrome's **per-origin** policy:
+`http://localhost` remembers it, `file://` does not.
 
 ## Symbol map (`annotate.js`, unless noted)
 
 | Name | What it is |
 | --- | --- |
-| `inUI` `:70` | true inside the layer's own DOM — hard-coded selector `.anno-panel, .anno-composer, .anno-pill, .anno-fab, .anno-toast`; a new text-bearing element must be added or it re-anchors notes onto itself |
-| `charOffset` `:142`, `textIndex` `:149` | Range offset from the article's start; live walk of its text nodes → `{node, start}` list, skipping `inUI` |
-| `rangeFromOffsets` `:173` | rebuilds the index and returns a Range for a stored anchor; per note |
-| `ordered` `:372`, `setActive` `:382`, `render` `:398` | document-order notes; the active note; redraw of the panel (empty-state copy carries the `⌘K` hint, `:411-416`) |
-| `build` `:475`, `copy` `:502` | serialises the copy-format block — the product; puts it on the clipboard |
+| `inUI` `:70` | true inside the layer's own DOM — selector at `:73`; a new text-bearing element must be added or it re-anchors notes onto itself |
+| `charOffset` `:142`, `textIndex` `:149` | Range offset from the article's start; live walk of its text nodes → `{node, start}`, skipping `inUI` |
+| `rangeFromOffsets` `:173`, `wrapRange` `:114-124` | a Range for a stored anchor, index rebuilt per note; marks characters without changing them |
+| `ordered` `:372`, `setActive` `:382`, `render` `:398` | document-order notes; the active note; redraw of the panel (empty state carries the `⌘K` hint, `:411-416`) |
+| `build` `:475`, `copy` `:502`, `trim` `:470` | serialises the copy-format block — the product; puts it on the clipboard; elides long quotes |
 | `openComposer` `:607`, `closeComposer` `:596` | the composer's life: creates the DOM, presses Dictate, drops pending marks |
-| `save` `:662`, `addNote` `:244` | the **Add note** handler (trims, promotes `pending` marks) and the note record `{id, text, marks, fresh, quote, anchor, section, cell}` (`:247-255`) |
-| `dictSlot` `:684`, `dictStart` `:707` | the caret-positioned span dictation writes into; `dictSlot.show(text)` replaces `ta.value` |
-| keydown `:826-836` | the shortcut registry: `mod+K` opens the composer, `Esc` unwinds composer → pill → panel. `:294` and `:811` are textarea-scoped listeners that swallow keys while typing, so a global shortcut cannot live there |
+| `save` `:662`, `addNote` `:244` | the **Add note** handler (trims, promotes `pending` marks) and the note record `{id, text, marks, fresh, quote, anchor, section, cell}` (`:250-256`) |
+| `dictSlot` `:684`, `dictStart` `:707-722`, `dictStop` `:731` | the caret-positioned span dictation writes into; `dictSlot.show(text)` replaces `ta.value`; ending the utterance, with the takeover flag |
+| `restore` `:351`, `prune` `:333` | loads the hash-keyed store, dropping a note whose range text ≠ its stored quote (`:363`); prunes by age and the 40-doc cap |
+| keydown `:826-836` | the shortcut registry: `mod+K` opens the composer, `Esc` unwinds composer → pill → panel. `:811` and `:293` are textarea-scoped listeners that swallow keys while typing, so a global shortcut cannot live there |
+| `--anno-w` `annotate.css:2`, `clampLeft` `annotate.js:550-551` | the panel width: one CSS variable consumed at `:29`, `:65`, `:135`, plus a hard-coded `340` paired with the `min-width: 1060px` gate (`annotate.css:28`). Change both |
 
 ## Landmines
 
-These are real bugs that were hit and fixed.
-
 **Never read a quote from a Range after wrapping or `normalize()`.** Unwrapping calls
-`parent.normalize()`, merging the text nodes a Range's boundaries point at and silently truncating
-the quote — the UI looks perfect while the copy output is wrong. Capture quote, geometry and anchor
-*before* any DOM surgery; `save()` promotes the pending marks in place.
+`parent.normalize()`, merging the text nodes a Range's boundaries point at and silently truncating the
+quote — the UI looks perfect while the copy output is wrong. Capture quote, anchor and geometry *first*.
 
-**Anything clickable that opens the composer must `stopPropagation()`.** The document click handler
+**Anything clickable that opens the composer must `stopPropagation()`** — the document click handler
 treats a click outside the composer as "close it".
 
-**When the article is `<body>` (html mode), the panel's text is inside it.** The sidebar shows each
-note's quote, so a restore that walks all text nodes finds the quote twice and re-anchors marks onto
-the panel itself. `textIndex()` must skip UI nodes (`inUI`), and so must anything else reading
-document text.
+**When the article is `<body>` (html mode), the panel's text is inside it.** The sidebar repeats each
+note's quote, so a text-node walk finds it twice and re-anchors marks onto the panel. `textIndex()` must
+skip UI nodes (`inUI`); so must anything else reading text.
 
-**Inline `<code>` needs `:has()` for continuous highlights:** a `<mark>` around the text cannot
-reach the code element's own padding — `:not(pre) > code:has(mark.anno)`.
+**Inline `<code>` needs `:has()`** — a `<mark>` cannot reach the code element's own padding:
+`:not(pre) > code:has(mark.anno)`.
 
 **`tinyasr_file_*` is a trap; use the session API** — the file API consumes the whole recording and
-commits **zero words**, no error. `tinyasr_session_new`/`push`/`finish` streams `partial`
-(`open`/`tail` word lists), `commit` and `eou` (measured: complete from `partial`s at 11.8 s,
-`commit`'s 7 words at 19.1 s); `partial` replaces the in-flight line, `commit` clears it.
+commits **zero words**, no error. `tinyasr_session_new`/`push`/`finish` streams `partial` (`open`/`tail`
+word lists), `commit`, `eou`; `partial` replaces the live line, `commit` clears it.
 
-**The AudioWorklet module must load from a `data:` URL, not a `blob:` URL** — over `file://`
-Chromium rejects the blob ("Unable to load a worklet's module.") and dictation dies at the press.
-The **AudioContext must be created at the device rate**, not 16 kHz: a 16 kHz context over a 48 kHz
-input delivers silence on some setups; the worklet downsamples.
+**The AudioWorklet module must load from a `data:` URL, not a `blob:` URL** — over `file://` Chromium
+rejects the blob and dictation dies at the press. The **AudioContext must be created at the device
+rate**, not 16 kHz: a 16 kHz context over 48 kHz input delivers silence on some setups.
 
 **The "raw mic is silent, ask again with processing" probe must be per page, and the stream is never
-stopped on Stop** — a `getUserMedia` retry per utterance re-triggers the permission path mid-note
-(measured: 2 calls for 2 utterances) and stopping the tracks forces a fresh prompt on the next
-press.
+stopped on Stop** — a retry per utterance re-triggers the permission path mid-note.
 
-**The browser assets are plain classic scripts, never ES modules.** An ES module cannot be inlined
-into a `<script>` tag — its `export`/`import` is a SyntaxError nothing catches, and no build step
-exists to catch it earlier; that one line is the whole cause of the plain-files architecture. Keep
-`tinyasr-client.js` ending with `window.__notabeneDictate = dictate;`.
+**The browser assets are plain classic scripts, never ES modules.** An ES module cannot be inlined into
+a `<script>` tag — `export`/`import` is a SyntaxError nothing catches. Keep `tinyasr-client.js` ending
+`window.__notabeneDictate = dictate;`.
 
 **A missing `tinyasr-client.js` makes dictation vanish, not fail** — `render.py` reads it with
-`try`/`except OSError` returning `""` (stderr warning), so nothing else notices. The tinyasr CDN is
+`try`/`except OSError` returning `""` plus a stderr warning, so nothing else notices. The tinyasr CDN is
 likewise soft: CORS `*`, no SLA.
 
-**The dictation error labels are a message regex.** "Mic blocked" vs "Dictation failed" is decided
-by matching the error text (`annotate.js:782-785`: `/AudioWorklet|fetch|network|HTTP/` is the
-engine's fault, `NotAllowed|Permission|denied|NotFound|…` the mic's), and a third label `"Failed"`
-is written on the final-callback error path (`:751`). Rename or restyle them in all three places.
+**The dictation error labels are a message regex.** "Mic blocked" vs "Dictation failed" is decided by
+matching the error text (`annotate.js:782-785`: `/AudioWorklet|fetch|network|HTTP/` is the engine's
+fault, `NotAllowed|Permission|denied|NotFound|…` the mic's), and a third label `"Failed"` is written on
+the final-callback error path (`:752`), flashed at `:753`.
 
-**A dangling `--out` silently falls back to a temp dir.** `--out` with nothing after it is ignored
-(`render.py:329-333`) and the render lands in `tempfile.mkdtemp(prefix="nb-")` (`:441-444`) — the
-path you asked for is not the one you were handed. Check the printed path.
+**A `--out` with no usable path falls back to a temp dir.** `--out` at the end of the argv, or followed
+by another flag, is ignored (`render.py:342-344` — the next token must not start with `--`) and the
+render lands in `tempfile.mkdtemp(prefix="nb-")` (`:485`); `tests/test_render.py::
+test_out_followed_by_a_flag_does_not_swallow_the_flag` guards it.
 
 ## When you change notabene itself
 
-**A user-facing behaviour change lands in three places.** `README.md`, the skill, and the
-JS-generated hint strings — the shortcut list is published in `annotate.js:411-416` (empty panel),
-`:533` (selection pill) and `:642` (the composer's `⌘↵ to save · Esc to cancel`). Change one and the
-others lie.
+**A user-facing behaviour change lands in three places.** `README.md`, the skill, and the JS-generated
+hint strings — the shortcut list is published in `annotate.js:411-416` (empty panel), `:533` (selection
+pill) and `:642` (the composer's `⌘↵ to save · Esc to cancel`). Change one and the others lie.
 
 **A new UI affordance is a checklist, not an edit.** Class names come from JS, styles live in
 `annotate.css`; a new element must be considered for the `@media (print)` hide list
 (`annotate.css:249-253`), both `(pointer: coarse)` blocks (`:63-66`, `:265-269` — pill, panel, the
-composer textarea's 16px and `.anno-hint`, since a phone has no `⌘`), and — if it carries text —
-`inUI()`'s hard-coded selector (`annotate.js:70`).
+composer textarea's 16px, `.anno-hint`), `inUI()`'s hard-coded selector (`annotate.js:70-73`) — and, if
+it sits in the panel's gutter or the panel grows, the `clampLeft` literal paired with `--anno-w`
+(`annotate.js:550-551`, `annotate.css:28-29`).
 
-**Commits:** scoped lowercase subject, prose body that names *why* and names what was deleted, not
-only what was added. No generated trailers.
+**Commits:** scoped lowercase subject, prose body that names *why* and names what was deleted, not only
+what was added. No generated trailers.
 
-## Testing
+## Verifying
 
-`python3 -m unittest discover -s tests` covers the Python side — asset modes, the href scanner,
-the JSON escaping — in 0.04 s. The browser behaviour has no unit tests: verify it by driving a
-real browser, because the selection/Range handling is where bugs live. Playwright **blocks
-`file://`**, so serve over http:
+`python3 -m unittest discover -s tests` covers the Python side — asset modes, the href scanner, the JSON
+escaping — in ~0.05 s, stdlib only. Browser behaviour has no unit tests: drive a real browser, since the
+selection/Range handling is where bugs live. Playwright **blocks `file://`**, so serve over http:
 
 ```sh
 python3 render.py README.md --no-open --out demo.html
 python3 -m http.server 8731     # then drive http://localhost:8731/demo.html
 ```
 
-A markdown render needs the four CDN scripts, so a no-network sandbox shows the `<pre>` fallback:
-block `cdn.jsdelivr.net` to exercise it and assert zero page errors, otherwise assert the parsed
-article (headings with `id`s, `<table>`, `hljs` spans, `data:` images). Always exercise a selection
-**spanning element boundaries** (starting inside `<code>`, ending inside `<strong>`), and check the
-clipboard output, not just that the UI looks right.
+A markdown render needs the four CDN scripts, so a no-network sandbox shows the `<pre>` fallback: block
+`cdn.jsdelivr.net` to exercise it and assert zero page errors, otherwise assert the parsed article
+(headings with `id`s, `<table>`, `hljs` spans, `data:` images). Always exercise a selection **spanning
+element boundaries** (inside `<code>` to inside `<strong>`) and check the clipboard output.
 
-Touch needs its own pass: a **phone selection never fires `mouseup`**. Android turns the range with
-native handles whose motion arrives as `selectionchange`, so the pill is revealed by a debounced
-`selectionchange` listener; touch also hides the keyboard hints (the pill's `anno-kbd` in JS, the
-composer's `anno-hint` in CSS), sizes the pill for a finger and forces the textarea to 16px (under
-that, mobile browsers zoom on focus). Drive it with `has_touch=True, is_mobile=True` at 390x844 and
-set the range programmatically — mouse drag cannot reproduce handles. Dictation headless needs
-`--use-fake-device-for-media-stream --use-fake-ui-for-media-stream --use-file-for-fake-audio-capture=/tmp/note.wav`
-(16 kHz mono); the default fake device emits a sine tone and the recognizer correctly answers
-**“Heard nothing”**. For dark-mode screenshots:
-`sed 's/(prefers-color-scheme: dark)/(min-width: 0px)/g' demo.html > demo-dark.html` — and the
-shots in `docs/` predate dictation.
+- **Touch**: a phone selection never fires `mouseup` — Android turns native handles whose motion arrives
+  as `selectionchange`, so the pill is revealed by a debounced listener. Drive with `has_touch=True,
+  is_mobile=True` at 390x844, setting the range programmatically.
+- **Dictation** headless needs `--use-fake-device-for-media-stream --use-fake-ui-for-media-stream
+  --use-file-for-fake-audio-capture=/tmp/note.wav` (16 kHz mono); the default fake device emits a sine
+  tone and the recognizer correctly answers **"Heard nothing"**.
+- **Screenshots**: `sed 's/(prefers-color-scheme: dark)/(min-width: 0px)/g' demo.html > demo-dark.html`
+  forces the dark palette; the screenshots and gif in `docs/` predate dictation.
 
 ## Deliberately not built
 
-- **A server / live-reload** — it rewrites the `.md` under the open page, changing the
-  hash and shifting every anchor.
-- **Inline agent replies in each thread** — `claude -p --resume <id> --fork-session`
-  works (verified), but ~$0.25 per reply against a 148K transcript is the blocker.
-- **Re-anchoring notes onto a rewritten doc** — the hard problem the content-hash design
-  avoids; only attempt it once a note can be matched after the hash changes.
+- **A server / live-reload** — it rewrites the `.md` under the open page, changing the hash and
+  shifting every anchor.
+- **Inline agent replies in each thread** — `claude -p --resume <id> --fork-session` works (verified),
+  but ~$0.25 per reply against a 148K transcript is the blocker.
+- **Re-anchoring notes onto a rewritten doc** — the hard problem the content-hash design avoids.
