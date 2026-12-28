@@ -1,4 +1,4 @@
-# mdopen
+# notabene
 
 Render a Markdown file to a **styled HTML page**, open it in the browser, and
 **annotate it** — then **copy the annotations back out as markdown** you can
@@ -64,7 +64,7 @@ can still read and annotate it, and there are no page errors. HTML files
   end it. It is the expensive download — about 33 MB from a CDN, on every page
   you open, plus a 3.9 MB language-ID blob fetched after it — and it needs a
   secure context (`file://` and `http://localhost` both qualify). The language is
-  detected from the speech (en / ru / uk); `window.MDOPEN_DICTATE = {lang:"ru"}`
+  detected from the speech (en / ru / uk); `window.NOTABENE_DICTATE = {lang:"ru"}`
   pins one.
 - **Copy for Claude** puts the whole set on your clipboard:
 
@@ -154,17 +154,18 @@ md <file.md|file.html> [--no-open] [--no-annotate] [--out <path>]
 | `styles.mjs` | `CSS` — Notion-inspired document styling, light + dark |
 | `annotate.mjs` | `ANNOTATE_CSS` + `ANNOTATE_JS` — the client-side annotation layer |
 | `tinyasr-client.mjs` | On-device dictation — the recognizer behind the Dictate button, inlined into the page |
-| `skills/mdopen/` | Agent skill — the render → annotate → apply loop as an installable `SKILL.md` |
+| `skills/notabene/` | Agent skill — the render → annotate → apply loop as an installable `SKILL.md` |
 
 ## Install
 
-Not on npm. This fork is not published — the `@dahbiahmed/mdopen` package is
-upstream 0.3.0 and carries neither dictation nor the touch selection fix. Run
-from a checkout; there is nothing to install and no build step — `render.mjs`
-has **zero runtime dependencies**, so a bare clone works as-is:
+Not on npm — notabene is not published to any registry. The
+`@dahbiahmed/mdopen` package on npm is the upstream tool at 0.3.0, which
+carries neither dictation nor the touch selection fix. Run from a checkout;
+there is nothing to install and no build step — `render.mjs` has **zero runtime
+dependencies**, so a bare clone works as-is:
 
 ```sh
-git clone https://github.com/leshchenko1979/mdopen && cd mdopen
+git clone https://github.com/leshchenko1979/notabene && cd notabene
 ln -s "$PWD/render.mjs" ~/.local/bin/md
 ```
 
@@ -172,11 +173,12 @@ Node ≥ 18 is the only requirement. The markdown parsing happens in the page,
 which fetches marked + highlight.js from jsDelivr when you open it (see
 [What the page downloads](#what-the-page-downloads)).
 
-You get two commands, **`md`** and **`mdopen`**, both doing the same thing
-(symlink whichever you like).
+You get two commands, **`md`** and **`notabene`**, both doing the same thing
+(`~/.local/bin/md` and `~/.local/bin/notabene` both symlink to `render.mjs`, or
+symlink whichever you like).
 
 > **oh-my-zsh users:** it aliases `md` to `mkdir -p`, and the alias wins over
-> the command. Use `mdopen`, or put `unalias md` in your `~/.zshrc`.
+> the command. Use `notabene`, or put `unalias md` in your `~/.zshrc`.
 
 ### As an agent skill
 
@@ -184,10 +186,10 @@ The loop — render, hand the human a link, collect the notes, apply them — is
 also shipped as a skill for whichever agent you drive:
 
 ```sh
-ln -s "$PWD/skills/mdopen" ~/.claude/skills/mdopen   # Claude Code
+ln -s "$PWD/skills/notabene" ~/.claude/skills/notabene   # Claude Code
 ```
 
-Point your harness at `skills/mdopen/SKILL.md` however it discovers skills;
+Point your harness at `skills/notabene/SKILL.md` however it discovers skills;
 the file is plain frontmatter + markdown, no harness-specific glue.
 
 ## A note on trust
@@ -195,6 +197,14 @@ the file is plain frontmatter + markdown, no harness-specific glue.
 The rendered page executes any raw HTML the markdown contains — that's how
 markdown works. Fine for docs you or your agent wrote; think twice before
 running `md` on markdown from someone you don't trust.
+
+## Credits
+
+Built on [mdopen](https://github.com/dahbiahmed/mdopen) by Ahmed Dahbi (MIT) —
+the renderer and annotation layer. On-device dictation uses
+[tinyasr](https://github.com/dkaraush/tinyasr) by Dmitry Karaush (WASM speech
+recognition). This is an independent repo, not a GitHub fork; upstream history
+is preserved in git.
 
 ## License
 

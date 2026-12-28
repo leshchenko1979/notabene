@@ -1,4 +1,4 @@
-# mdopen
+# notabene
 
 ## What this is
 
@@ -54,7 +54,7 @@ expiry alone could explain it.
 | `render.mjs` | CLI entry. Reads + hashes the markdown, resolves the display path, inlines local images into a lookup map, emits the page whose boot script parses the markdown, opens the browser. |
 | `styles.mjs` | Exports `CSS` — document styling, light + dark via `prefers-color-scheme`. |
 | `annotate.mjs` | Exports `ANNOTATE_CSS` + `ANNOTATE_JS` — the client annotation layer. |
-| `tinyasr-client.mjs` | On-device dictation. Exports `boot`, `loadModel`, `wordsToText`, `listen`, `dictate`; `render.mjs` strips those keywords and sets `window.__mdopenDictate = dictate` — the page contract. |
+| `tinyasr-client.mjs` | On-device dictation. Exports `boot`, `loadModel`, `wordsToText`, `listen`, `dictate`; `render.mjs` strips those keywords and sets `window.__notabeneDictate = dictate` — the page contract. |
 
 `annotate.mjs` holds two editing regimes: `ANNOTATE_CSS` is a **template
 literal** (escape backticks and `${`), `ANNOTATE_JS` a **real function**
@@ -65,11 +65,11 @@ never contain a literal `</script>` and cannot close over module scope.
 makes edits live with no install step — it is the whole install: `package.json`
 has no `dependencies`, so a bare clone runs `node render.mjs` with nothing to
 fetch from npm (there is no lockfile either — do not add one back to carry
-parser deps, they live at the CDN URLs above). `package.json` also declares
-`bin` entries (`md`, `mdopen`), so the package installs via npm — **as
-`@dahbiahmed/mdopen`, never unscoped `mdopen`** (that name 404s; npm's
-similarity rules blocked it). Keep `render.mjs` executable (it has a shebang);
-the symlink path breaks without it.
+parser deps, they live at the CDN URLs above). `package.json` declares `bin`
+entries (`md`, `notabene`), but **notabene is not published to npm** — the
+install is a clone plus a symlink. The `@dahbiahmed/mdopen` package on npm is
+upstream 0.3.0 without dictation; do not point anyone at it. Keep `render.mjs`
+executable (it has a shebang); the symlink path breaks without it.
 
 ## Markdown parsing is in the page, from a CDN
 
@@ -104,7 +104,7 @@ keep the config equivalent.
 
 **Offline is a designed state, not a bug.** If any CDN script failed to load the
 boot script must not throw: it catches, clears the article and puts the raw
-markdown into `<pre class="mdopen-raw">`. The text is still readable and the
+markdown into `<pre class="notabene-raw">`. The text is still readable and the
 annotation layer still mounts on it (its walking skips nothing special — the
 `<pre>` is just text). A future agent seeing that fallback in a diff should
 leave it: the alternative is a dead page and an uncaught error. Never rethrow
@@ -198,7 +198,7 @@ new one in the detected language and **replays the recording so far** with
 `LANGS` is not switched to (the model cannot decode it). At Stop, if no check
 already confirmed the language, tinylid sees the whole speech (0.5–30 s) — a
 sure answer switches, an unsure one only from `LID_MOVE` 0.4.
-Override: `window.MDOPEN_DICTATE = {lang: "ru"}` pins one (no detection),
+Override: `window.NOTABENE_DICTATE = {lang: "ru"}` pins one (no detection),
 `{auto: false}` turns detection off; nothing else is needed and there is no CLI
 flag.
 

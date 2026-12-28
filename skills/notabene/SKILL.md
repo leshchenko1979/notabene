@@ -1,13 +1,13 @@
 ---
-name: mdopen
+name: notabene
 description: >
   Render a Markdown file to one annotatable HTML page and hand it to the human
   as a link; they select text, write or dictate notes, and paste the notes back
   as markdown. Use when a document needs review from the human, or when they
-  ask to "mdopen" a file.
+  ask to "notabene" a file.
 ---
 
-# mdopen — annotatable Markdown pages
+# notabene — annotatable Markdown pages
 
 A CLI that turns a Markdown file into one styled HTML page. The human
 annotates it in the browser (text or voice), copies the notes, and pastes them
@@ -15,20 +15,22 @@ back as plain markdown. Works with any agent — the feedback is just text.
 
 ## Install (once)
 
-Node ≥ 18 and nothing else — `mdopen` has **zero npm dependencies**: the
+Node ≥ 18 and nothing else — `notabene` has **zero npm dependencies**: the
 markdown parser is loaded from a CDN by the page itself.
 
 ```sh
-git clone https://github.com/leshchenko1979/mdopen && cd mdopen
+git clone https://github.com/leshchenko1979/notabene && cd notabene
 ln -s "$PWD/render.mjs" ~/.local/bin/md
 ```
 
 That is the whole install: no server, no build step, no `npm install`, no
 browser extension. `md` runs the file in place, so edits to the repo are live.
+The package also exposes a `notabene` command, so `ln -s "$PWD/render.mjs"
+~/.local/bin/notabene` works the same way.
 
-> Do **not** use `npm install -g @dahbiahmed/mdopen`. That is upstream 0.3.0 and
-> ships neither dictation nor the touch selection fix — this fork adds both and
-> is not published to npm.
+> Do **not** use `npm install -g @dahbiahmed/mdopen`. notabene is **not
+> published to npm**; that package is a different, older upstream tool (0.3.0)
+> and ships neither dictation nor the touch selection fix — this repo adds both.
 
 ## The loop
 
@@ -65,7 +67,7 @@ cwd you ran it from**, and that path is how you know which file to edit.
 - **Dictate** — on-device speech recognition (tinyasr, WebAssembly). Starts on
   its own when the note box opens; clicking into the box, typing, or Stop ends
   it. Language is detected from the speech (`en` / `ru` / `uk`); pin it with
-  `window.MDOPEN_DICTATE = {lang:"ru"}`. Audio never leaves the browser.
+  `window.NOTABENE_DICTATE = {lang:"ru"}`. Audio never leaves the browser.
 - **The runtime downloads**: the page loads marked + highlight.js (four pinned
   scripts, ~190 KB) from jsDelivr to parse the markdown — offline it falls back
   to showing the raw markdown. Dictation additionally fetches the speech model
@@ -100,7 +102,7 @@ Notes on table cells name the cell, since a bare `"42%"` could be anywhere:
 Anchors are character offsets into the document text, so they survive the doc
 being rewritten into different line numbers — but not into different wording.
 
-## When you change mdopen itself
+## When you change notabene itself
 
 Read `CLAUDE.md` in the repo first. The two that bite: client code is inlined as
 a string, so it cannot close over module scope and must never contain a literal
