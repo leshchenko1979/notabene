@@ -183,7 +183,7 @@ the annotation layer keeps working.
 
 ## Landmines
 
-These are real bugs that were hit and fixed. They bite silently.
+These are real bugs that were hit and fixed.
 
 **Never read a quote from a Range after wrapping or `normalize()`.** Unwrapping
 calls `parent.normalize()`, which merges the exact text nodes a Range's
@@ -248,7 +248,14 @@ stripped: `export function`/`export async function`, and
 `export const dictate`. A new `export const x = …` (or `export let`/`class`)
 leaves `export` in the inlined script — a SyntaxError that kills the whole
 dictation client at runtime, with no build step to catch it. Extend the strip
-in `render.mjs` if a new module-level export is ever needed.
+if a new module-level export is ever needed.
+
+**A missing `tinyasr-client.mjs` makes dictation vanish, not fail.** `render.mjs`
+reads it in a `try`/`catch` returning `""`, so the page renders with no dictation
+at all; it warns on stderr now, but nothing else notices, so `package.json#files`
+must keep listing the module. The same fetch makes the tinyasr CDN a soft
+dependency: CORS `*`, no SLA, and a moved host or renamed model surfaces only as
+"Dictation failed" at the press.
 
 ## Testing
 
