@@ -340,7 +340,7 @@ def main(argv: list[str]) -> int:
     out_path = None
     if "--out" in args:
         out_idx = args.index("--out")
-        if out_idx + 1 < len(args):
+        if out_idx + 1 < len(args) and not args[out_idx + 1].startswith("--"):
             out_path = args[out_idx + 1]
 
     file_arg = None

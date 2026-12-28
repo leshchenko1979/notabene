@@ -572,6 +572,21 @@ class MainHtmlTests(unittest.TestCase):
         self.assertTrue(html.rstrip().endswith("</script>"), html[-120:])
         self.assertGreater(html.index(tag), html.index("<p>bare</p>"))
 
+    def test_out_followed_by_a_flag_does_not_swallow_the_flag(self):
+        md = os.path.join(self.dir, "flag.md")
+        with open(md, "w", encoding="utf-8") as fh:
+            fh.write("# Title\n")
+        cwd = os.getcwd()
+        os.chdir(self.dir)
+        try:
+            rc, stdout, err = run_main(["render.py", md, "--out", "--no-open"])
+        finally:
+            os.chdir(cwd)
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(err, "")
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "--no-open")))
+        self.assertTrue(stdout.strip().endswith(".html"), stdout)
+
     def test_missing_input_file_returns_error(self):
         argv = [
             "render.py",
