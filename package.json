@@ -20,7 +20,8 @@
   "files": [
     "render.mjs",
     "styles.mjs",
-    "annotate.mjs"
+    "annotate.mjs",
+    "tinyasr-client.mjs"
   ],
   "keywords": [
     "markdown",

@@ -33,6 +33,7 @@ const DICTATE_SRC = (() => {
       "\nwindow.__mdopenDictate = dictate;\n"
     );
   } catch (e) {
+    console.error(`md: dictation unavailable — cannot read tinyasr-client.mjs (${e.code || e.message})`);
     return ""; // dictation simply does not appear
   }
 })();
