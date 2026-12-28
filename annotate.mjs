@@ -273,6 +273,7 @@ function client() {
   let composer = null;
   let pill = null;
   let pending = [];
+  let liveDict = null; // the utterance being dictated: { stop() }
 
   const body = document.body;
   const file = body.dataset.mdFile || "document";
@@ -831,6 +832,9 @@ function client() {
   // --- composer ------------------------------------------------------------
 
   function closeComposer(keepSelection) {
+    // A dictation left running would keep pushing audio into a session whose
+    // text has nowhere to land: end it (the mic stream itself stays cached).
+    if (liveDict) { liveDict.stop().catch(function () {}); liveDict = null; }
     if (composer) composer.remove();
     composer = null;
     unwrap(pending);
@@ -914,7 +918,7 @@ function client() {
     const dlText = el.querySelector("[data-dl-text]");
     const dlFill = el.querySelector("[data-dl-fill]");
     const dlTrack = el.querySelector(".anno-dl-track");
-    let rec = null;
+    let dict = null; // the utterance in progress: { stop }
 
     function dlShow(s) {
       if (!s || !s.text) return;
@@ -934,61 +938,86 @@ function client() {
       micBtn.dataset.state = state;
       if (label) micLabel.textContent = label;
     }
-    function insert(text) {
-      if (!text) return;
+    // The dictation writes into a span at the caret that grows as words
+    // arrive; Stop settles that span and drops the spacing if it stayed empty.
+    function dictStart() {
       const at = ta.selectionStart == null ? ta.value.length : ta.selectionStart;
-      const before = ta.value.slice(0, at);
-      const after = ta.value.slice(ta.selectionEnd == null ? at : ta.selectionEnd);
-      const pad = before && !/[\s]$/.test(before) ? " " : "";
-      ta.value = before + pad + text + after;
-      const pos = (before + pad + text).length;
-      ta.setSelectionRange(pos, pos);
-      saveBtn.disabled = !ta.value.trim();
-      ta.focus();
+      const end = ta.selectionEnd == null ? at : ta.selectionEnd;
+      const pre = ta.value.slice(0, at), post = ta.value.slice(end);
+      const pad = pre && !/[\s]$/.test(pre) ? " " : "";
+      return {
+        text: "",
+        show: function (text) {
+          this.text = text || "";
+          ta.value = pre + (this.text ? pad + this.text : "") + post;
+          const pos = (pre + (this.text ? pad + this.text : "")).length;
+          ta.setSelectionRange(pos, pos);
+          saveBtn.disabled = !ta.value.trim();
+        },
+      };
     }
 
     micBtn.onclick = async function () {
-      if (rec) return;
+      if (dict) return; // a second press while the mic is opening is a no-op
       const D = window.__mdopenDictate;
-      if (!D) { micState("idle", "No dictation"); return; }
+      if (!D || !D.listen) { micState("idle", "No dictation"); return; }
+      dict = { stop: null };
+      const slot = dictStart();
+      micState("armed", "Allow mic…");
+      D.onState(dlShow);
+      let listening = true;
+      let h;
       try {
-        micState("armed", "Allow mic…");
-        D.onState(dlShow);
-        // Start the model download on the click, in parallel with the recording
-        // and the permission prompt — it is the slow step, and waiting for it
-        // only after Stop is what made the button look stuck. Errors are
-        // ignored here; transcribe() re-awaits the same promise and reports them.
-        D.loadModel().catch(function () {});
-        rec = await D.record();
-        micState("rec", "Listening");
-        micLabel.textContent = "Stop";
-        micBtn.hidden = true;
-        micStop.hidden = false;
-        micStop.onclick = async function () {
-          micStop.hidden = true;
-          micBtn.hidden = false;
-          micState("busy", "Transcribing…");
-          try {
-            const pcm = await rec.stop();
-            rec = null;
-            const r = await D.transcribe(pcm, null, function (p) {
-              micState("busy", "Transcribing " + Math.round(p * 100) + "%");
-            });
-            insert(r.text);
-            dlHide();
-            micState("idle", r.text ? "Dictate" : "Heard nothing");
-          } catch (err) {
-            rec = null;
-            dlHide();
-            micState("idle", "Failed");
-            flash("Dictation failed: " + (err && err.message ? err.message : err));
-          }
-        };
+        h = await D.listen(null, function (text) {
+          slot.show(text);
+          // only while it is still listening: a late chunk must not relabel
+          // the Stop press back to "Listening".
+          if (text && listening) micState("rec", "Listening");
+        });
       } catch (err) {
-        rec = null;
-        micState("idle", "Mic blocked");
-        flash("Microphone unavailable: " + (err && err.message ? err.message : err));
+        dict = null;
+        dlHide();
+        const msg = String((err && err.message) || err);
+        // Only a permission/device failure is the microphone's fault; a missing
+        // AudioWorklet or a failed fetch is the dictation engine's.
+        const blocked =
+          !/AudioWorklet|fetch|network|HTTP/i.test(msg) &&
+          /NotAllowed|Permission|denied|NotFound|microphone|device/i.test(
+            (err && err.name ? err.name + " " : "") + msg);
+        micState("idle", blocked ? "Mic blocked" : "Dictation failed");
+        flash(blocked ? "Microphone unavailable: " + msg : "Dictation failed: " + msg);
+        return;
       }
+      // The composer can be closed while the mic is still opening (Esc, or a
+      // click outside): the utterance then has nowhere to write, so end it.
+      if (composer !== el) { dict = null; h.stop().catch(function () {}); return; }
+      dict = { stop: h.stop };
+      liveDict = dict;
+      micState("rec", "Listening");
+      micLabel.textContent = "Stop";
+      micBtn.hidden = true;
+      micStop.hidden = false;
+      micStop.onclick = async function () {
+        if (!dict || !dict.stop) return;
+        const d = dict;
+        dict = null;
+        listening = false;
+        if (liveDict === d) liveDict = null;
+        micStop.hidden = true;
+        micBtn.hidden = false;
+        micState("busy", "Transcribing…");
+        try {
+          const text = await d.stop();
+          slot.show(text);
+          dlHide();
+          micState("idle", text ? "Dictate" : "Heard nothing");
+          ta.focus();
+        } catch (err) {
+          dlHide();
+          micState("idle", "Failed");
+          flash("Dictation failed: " + (err && err.message ? err.message : err));
+        }
+      };
     };
     ta.addEventListener("keydown", function (e) {
       if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); }
