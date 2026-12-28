@@ -1,74 +1,24 @@
 # notabene
 
-## What this is
+Annotate a Markdown doc in your browser, get the notes back as agent-ready markdown. Python 3
+stdlib only — no server, no extension, no build step.
 
-A CLI (`nb foo.md`) renders a Markdown file to a **single styled HTML page**, opens it in the
-browser, and lets you **annotate it** — then **copy the annotations back out as markdown** you can
-paste straight into a coding agent. The page goes out as one file; the markdown parser and syntax
-highlighter are fetched from a CDN, and dictation downloads its voice model and a 3.9 MB language-ID
-blob.
-
-Built for the loop where **an agent writes a doc, you read it, and you need to tell it what's
-wrong** — without back-and-forth in a terminal:
+## Quickstart
 
 ```sh
-nb architecture.md
+git clone https://github.com/leshchenko1979/notabene && cd notabene
+mkdir -p ~/.local/bin
+ln -sf "$PWD/render.py" ~/.local/bin/nb
+nb README.md
 ```
 
-![Annotating a document and copying the notes](docs/demo.gif)
+That needs `~/.local/bin` on your `PATH` (stock macOS does not add it) and Python 3.7+ — nothing
+else. A bare clone works as-is; the four asset files beside `render.py` must stay beside it. On
+Windows symlinks are awkward: run `python render.py README.md` from the checkout instead; the CLI
+picks the right browser launcher (`open` / `start` / `xdg-open`).
 
-## Why this one
-
-- **One HTML file.** No server, no browser extension, no package install and no
-  build step — the CLI uses only the Python 3 standard library. Local images are
-  inlined into the page; the markdown → HTML step runs in the browser, loading
-  marked + highlight.js from a CDN, and dictation fetches its speech model the
-  same way. The page's own CSS and JS are linked from jsDelivr too, so they are
-  not carried in the file; `--inline-js-css` puts them back in, offline-safe.
-- **Works in any browser** — including the ones embedded in terminals like cmux, or
-  an IDE preview pane. It's just an HTML file.
-- **Output built for agents.** Notes are quote-anchored, never line-numbered, so the
-  agent can still find every one after it rewrites the doc.
-- **Agent-agnostic.** The feedback is plain markdown on your clipboard — paste it into
-  Claude Code, Codex, or whatever you drive your codebase with.
-
-## What the page downloads
-
-The page does the markdown work, so opening a rendered page makes a few requests — all pinned
-versions from jsDelivr over HTTPS:
-
-| Asset | Why |
-| --- | --- |
-| `marked@15.0.12` | markdown → HTML |
-| `@highlightjs/cdn-assets@11.13.0` | syntax highlighting in code blocks |
-| `marked-highlight@2.2.4` | wires highlight.js into marked |
-| `marked-gfm-heading-id@4.1.5` | heading `id` slugs |
-| tinyasr model (~33 MB) + language-ID blob (~3.9 MB) | dictation only, fetched when the page opens |
-| notabene's own `styles.css`, `annotate.css`, `annotate.js`, `tinyasr-client.js` | the page's look, the annotation layer, dictation — linked from jsDelivr's GitHub endpoint (a commit sha or tag via `NOTABENE_ASSET_BASE`, `@main` by default) |
-
-They are blocking `<script>` tags, so nothing renders until they land — after that the browser
-caches them like any other CDN asset. `--inline-js-css` inlines notabene's four assets instead,
-leaving only the parser/highlighter CDN requests — the page then renders offline (raw markdown
-fallback) and from `file://` without a network.
-
-`nb page.html` also links those four; nothing else is fetched.
-
-## Annotating
-
-- **Select any text** → a *Comment* pill appears, or press <kbd>⌘K</kbd>;
-  <kbd>⌘K</kbd> with nothing selected leaves a general note on the whole doc.
-- <kbd>⌘↵</kbd> saves, <kbd>Esc</kbd> cancels. Notes collect in a side panel in
-  document order; hover a card to edit (✎) or delete (×) it.
-- **Dictate** instead of typing: dictation starts as soon as the note box opens, and
-  transcribes on this device (tinyasr as WebAssembly), so audio never leaves the
-  machine. Click into the box, start typing, or press Stop to end it. It is the
-  expensive download — about 33 MB from a CDN on every page you open, plus a 3.9 MB
-  language-ID blob fetched after it — and it needs a secure context (`file://` and
-  `http://localhost` both qualify). The language is detected from the speech
-  (en / ru / uk); switching mid-utterance costs a replay at ~1.2× realtime, so the
-  live text lags the mic for the rest of that sentence.
-  `window.NOTABENE_DICTATE = {lang:"ru"}` pins one.
-- **Copy for Claude** puts the whole set on your clipboard:
+Open a note on any selection, then press **Copy** in the side panel. **This is what your agent
+receives:**
 
 ```
 Feedback on docs/architecture.md (2 notes)
@@ -81,16 +31,82 @@ Feedback on docs/architecture.md (2 notes)
    Too much detail on schema, not enough on failure modes.
 ```
 
-Each note carries its section heading and the quoted passage, so the agent can find every one even
-after it rewrites the doc. Notes on table cells also name the cell, since a bare `"42%"` could be
-anywhere:
+That block is the whole product: plain markdown, quotes not line numbers, your words untouched.
 
-```
-   > "42%" — in table row "Enterprise", column "Renewal rate"
-```
+Verify without a browser: `python3 -m unittest discover -s tests` — stdlib only, ~0.05 s, covers
+the CLI's Python side (asset modes, the image href scanner, the JSON escaping).
 
-The header names the file by its path relative to where you ran `nb`, so the agent knows exactly
-which file to act on. The whole UI follows `prefers-color-scheme` — see `docs/annotated-dark.png`.
+## Why this one
+
+- **Agent-agnostic.** The feedback is plain markdown on your clipboard — paste it into Claude Code,
+  Codex, or whatever you drive your codebase with.
+- **On-device dictation.** Press **Dictate** (it starts by itself when the note box opens) and speak;
+  the recognizer is tinyasr compiled to WebAssembly, so audio never leaves the machine. It detects
+  en / ru / uk from your speech — no language picker.
+- **Notes built for agents.** Each note carries its section heading and the quoted passage, and a
+  note on a table cell also names the row and column — a bare `"42%"` could be anywhere. Quotes over
+  240 characters are elided to head 150 + ` … ` + tail 70, so a long paragraph arrives as a locator,
+  not a reprint.
+- **Handles HTML artifacts too.** `nb page.html` opens a page as-is with the same notes and the same
+  copy format — useful when an agent hands you an HTML artifact instead of markdown.
+- **Touch works.** Phone selection turns native handles rather than firing `mouseup`, and the layer
+  follows it: finger-sized pill, 16 px textarea, no keyboard hints where there is no keyboard.
+- **Works in any browser** — including the ones embedded in terminals like cmux, or an IDE preview
+  pane. It's just an HTML page.
+
+## What the page downloads
+
+One question, two halves. **The markdown parser and highlighter are fetched at open** — four
+blocking `<script>` tags, so nothing renders until they land, and the browser caches them like any
+other CDN asset:
+
+| Asset | Why |
+| --- | --- |
+| `marked@15.0.12` | markdown → HTML |
+| `@highlightjs/cdn-assets@11.13.0` | syntax highlighting in code blocks |
+| `marked-highlight@2.2.4` | wires highlight.js into marked |
+| `marked-gfm-heading-id@4.1.5` | heading `id` slugs |
+
+**The tool's own four assets are fetched too, and are not pinned.** `styles.css`, `annotate.css`,
+`annotate.js` and `tinyasr-client.js` are linked from
+`https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/` by default — `@main`, which jsDelivr
+caches for 12 hours, with no `integrity` hash anywhere in the generated page. Set
+`NOTABENE_ASSET_BASE` to a tag or commit sha to pin them; that is the mitigation, not a knob.
+`--inline-js-css` inlines all four instead, leaving only the parser tags.
+
+**Dictation is the expensive download, and it is not fetched at open.** The 33 MB model and the
+3.9 MB language-ID blob load only when dictation actually starts — on the composer's **Dictate**
+press, which the layer fires itself when a note box opens. Two things follow, and both are
+surprising: the page does **not** wait for 37 MB before first paint, and the model is **not cached
+between opens** — measured 34.69 MiB then 31.87 MiB on the wire across two opens in one Chromium
+profile, the model re-fetched in full each time (the CDN serves `max-age=600`). WASM, VAD and the
+hints do come from disk cache. A page you never dictate on costs nothing this side.
+
+The four parser/highlighter tags are blocking; the eight remote files together mean a rendered page
+needs the network unless you pass `--inline-js-css`.
+
+## Annotating
+
+- **Select any text** → a *Comment* pill appears, or press <kbd>⌘K</kbd> / <kbd>Ctrl-K</kbd>;
+  <kbd>⌘K</kbd> with nothing selected leaves a general note on the whole doc.
+- <kbd>⌘↵</kbd> saves, <kbd>Esc</kbd> cancels. Notes collect in a side panel in document order;
+  hover a card to edit (✎) or delete (×) it.
+- **Dictate** instead of typing: dictation starts as soon as the note box opens, and transcribes on
+  this device, so audio never leaves the machine. Click into the box, start typing, or press Stop to
+  end it. It needs a secure context (`file://` and `http://localhost` both qualify). The language is
+  detected from the speech (en / ru / uk); switching mid-utterance costs a replay at ~1.2× realtime,
+  so the live text lags the mic for the rest of that sentence.
+  `window.NOTABENE_DICTATE = {lang:"ru"}` pins one.
+- **The copy button** says *Copy for agent* and puts the whole set on your clipboard — the block at
+  the top of this file. The header names the file by its path relative to where you ran `nb`
+  (absolute if the file was outside it), so the agent knows exactly which file to act on. A note
+  under no heading at all is emitted as `(no section)`. The whole UI follows
+  `prefers-color-scheme` — see `docs/annotated-dark.png`.
+
+The screenshots and gif in `docs/` predate dictation, so they show neither the mic button nor the
+panel in its current form.
+
+![Annotating a document and copying the notes](docs/demo.gif)
 
 ## Persistence
 
@@ -104,23 +120,10 @@ document, so there's no fuzzy re-anchoring and no orphaned-note UI. Anchors are 
 into the document text, which stay valid however many highlights are already applied. Entries older
 than 30 days are pruned, and only the 40 most recent documents are kept.
 
-## Images
-
-Local images referenced by the markdown are inlined into the HTML as `data:` URIs by the CLI — the
-browser cannot read files, so this has to happen before the page is written, and it is what keeps
-them working from a temp dir. Remote (`http(s)`) images are left as-is; missing files get a stderr
-warning and keep their path.
-
-## HTML files
-
-`nb page.html` opens the page **as-is** with the annotation layer injected — same notes, same panel,
-same copy format. Useful when an agent hands you an HTML artifact instead of markdown.
-
-- The page's own styling is untouched, and the annotation UI carries its own palette
-  (following `prefers-color-scheme` independently).
-- Relative images and stylesheets keep working: a `<base>` pointing at the original
-  directory is injected, and in-page `#links` are patched to compensate.
-- `--no-annotate` leaves nothing to inject, so the file opens directly.
+**Some browsers and embedded webviews throw on `localStorage`** (Safari, and the app webviews this
+tool is sold for — cmux, IDE preview panes). The layer probes once and degrades to in-memory notes
+for that page, warning on `beforeunload` that reloading loses them. Nothing is shared, synced or
+backed up: the notes live in this browser profile's storage for this origin, and only there.
 
 ## Flags
 
@@ -129,12 +132,46 @@ nb <file.md|file.html> [--no-open] [--no-annotate] [--out <path>] [--inline-js-c
 ```
 
 - `--no-open` — print the generated path instead of opening a browser
-- `--no-annotate` — plain rendered HTML, no annotation layer (the page still parses
-  the markdown from the CDN; only the layer is dropped)
+- `--no-annotate` — plain rendered HTML, no annotation layer (the page still parses the markdown
+  from the CDN; only the layer is dropped)
 - `--out <path>` — write to a specific path instead of a temp dir
-- `--inline-js-css` — inline `styles.css`, `annotate.css`, `annotate.js` and
-  `tinyasr-client.js` into the page instead of linking them from jsDelivr (see
-  below); the page then works offline and from `file://`
+- `--inline-js-css` — inline `styles.css`, `annotate.css`, `annotate.js` and `tinyasr-client.js`
+  into the page instead of linking them from jsDelivr; the page then works offline and from
+  `file://`
+
+Running `nb` with no file (or `nb --help`) prints this usage line to stderr and exits 1 rather than
+0, so the first thing a newcomer sees looks like an error.
+
+## What it does not do
+
+- **No server, no live-reload** — it would rewrite the `.md` under the open page, changing the hash
+  and shifting every anchor.
+- **No inline agent replies** in each thread — the loop is copy → paste into your agent → apply.
+- **No re-anchoring.** Edit the doc and the old notes are dropped; re-matching a note after a
+  rewrite is the hard problem the content-hash design avoids.
+- **Clipboard only** — no export-to-file, no save button. Paste it where you want it.
+- **Notes are per-browser-profile `localStorage`** — nothing shared, synced or backed up.
+
+## HTML files
+
+`nb page.html` opens the page **as-is** with the annotation layer injected — same notes, same panel,
+same copy format.
+
+- The page's own styling is untouched, and the annotation UI carries its own palette (following
+  `prefers-color-scheme` independently).
+- Relative images and stylesheets keep working: a `<base>` pointing at the original directory is
+  injected, and in-page `#links` are patched to compensate.
+- Three assets are linked into the page (`annotate.css`, `tinyasr-client.js`, `annotate.js`);
+  `styles.css` is not, since the host page styles itself.
+- `--no-annotate` leaves nothing to inject, so the file opens directly.
+
+## Images
+
+Local images referenced by the markdown are inlined into the HTML as `data:` URIs by the CLI — the
+browser cannot read files, so this has to happen before the page is written, and it is what keeps
+them working from a temp dir. Remote (`http(s)`) images are left as-is; missing files get a stderr
+warning and keep their path. Anything over 20 MB is left as a path with a warning too — and since
+the page lands in a temp dir, that image will then be broken.
 
 ## Layout
 
@@ -145,28 +182,19 @@ nb <file.md|file.html> [--no-open] [--no-annotate] [--out <path>] [--inline-js-c
 | `annotate.css` | Client-side annotation layer styling |
 | `annotate.js` | Client-side annotation layer (notes, copy, composer, selection pill) |
 | `pageBoot.js` | Page-side markdown parser boot (marked + highlight.js from the CDN, raw-markdown fallback) |
-| `tinyasr-client.js` | On-device dictation — the recognizer behind the Dictate button, inlined into the page |
+| `tinyasr-client.js` | On-device dictation — the recognizer behind the Dictate button, linked from the CDN like the rest of the layer |
 | `skills/notabene/` | Agent skill — the render → annotate → apply loop as an installable `SKILL.md` |
 
-The five assets beside `render.py` must stay with it: the script reads them from its own directory
+The four assets beside `render.py` must stay with it: the script reads them from its own directory
 at startup, so a `render.py` copied out on its own exits with an error before it parses any
 arguments.
 
 ## Install
 
-Not published to any registry — there is nothing to install with `pip` or `npm`. An older
-package of the same tool exists on npm, but it carries neither dictation nor the touch selection
-fix. Run from a checkout; a bare clone works as-is — Python 3 is the only requirement:
-
-```sh
-git clone https://github.com/leshchenko1979/notabene && cd notabene
-ln -s "$PWD/render.py" ~/.local/bin/nb
-ln -s "$PWD/render.py" ~/.local/bin/notabene
-```
-
-Both names do the same thing; symlink the second if you prefer the full name. A bare clone opened
-offline shows the raw markdown in a `<pre>` instead of a rendered article — the designed fallback,
-and it still annotates fine.
+Not published to any registry — there is nothing to install with `pip` or `npm`. Run from a
+checkout; a bare clone works as-is. The symlinks above (`nb`, or `notabene` for the long name, both
+the same script) make the checkout's edits live with no install step. Keep `render.py` executable —
+it has a shebang, and the symlink path breaks without it.
 
 ### As an agent skill
 
@@ -184,6 +212,12 @@ markdown, no harness-specific glue.
 
 The rendered page executes any raw HTML the markdown contains — that's how markdown works. Fine for
 docs you or your agent wrote; think twice before running `nb` on someone else's.
+
+The asset path is the other half and it is easy to miss: every page also executes eight remote
+scripts, four of them fetched from `@main` with no `integrity` hash (see *What the page downloads*
+above). Pinning via `NOTABENE_ASSET_BASE` — or `--inline-js-css` for a self-contained page — is how
+you stop depending on whatever `main` happens to hold. Records of your notes are stored under the
+page's origin in `localStorage`, readable by anything else served from that origin.
 
 ## Credits
 
