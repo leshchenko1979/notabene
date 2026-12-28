@@ -109,26 +109,50 @@ onmessage = (ev) => {
 // ---------------------------------------------------------------------------
 let worker = null;
 let booting = null;
+let modelLoading = null;
 let modelLoaded = false;
 let pending = null; // { resolve }
 let onState = null;
 
-async function fetchMaybeGz(url) {
+// Reads `url` to completion, reporting byte progress when it can be observed
+// (needs Content-Length — the CDN sends it). Gzip bodies are sniffed and
+// inflated afterwards, so `done` counts WIRE bytes, not the inflated size.
+async function fetchMaybeGz(url, onProgress) {
   const r = await fetch(url);
   if (!r.ok) throw new Error(url.replace(CDN, "tinyasr") + ": HTTP " + r.status);
-  const b = await r.arrayBuffer();
+  const total = Number(r.headers.get("content-length")) || 0;
+  let b;
+  if (r.body && onProgress) {
+    const reader = r.body.getReader();
+    const chunks = [];
+    let got = 0, lastPct = -1;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      got += value.length;
+      const pct = total ? Math.floor((got / total) * 100) : -1;
+      if (pct !== lastPct) { lastPct = pct; onProgress(got, total); }
+    }
+    b = await new Blob(chunks).arrayBuffer();
+  } else {
+    b = await r.arrayBuffer();
+  }
   const t = new Uint8Array(b, 0, Math.min(2, b.byteLength));
   if (t[0] !== 0x1f || t[1] !== 0x8b) return b;
   return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
 }
 
+// State messages are objects: { phase, text, done?, total? }. `phase` is
+// "engine" | "model" | "audio"; the model phase carries download progress in
+// wire bytes once Content-Length is known.
 function say(msg) { if (onState) onState(msg); }
 
 /** Boot the engine (WASM + VAD). Idempotent; safe to call concurrently. */
 export function boot() {
   if (booting) return booting;
   booting = (async () => {
-    say("Loading the speech engine…");
+    say({ phase: "engine", text: "Loading the speech engine…" });
     const [wasm, vad, para] = await Promise.all([
       fetch(WASM_URL).then((r) => {
         if (!r.ok) throw new Error("speech engine: HTTP " + r.status);
@@ -160,27 +184,37 @@ export function boot() {
     };
     worker = w;
     return w;
-  })();
+  })().catch((err) => { booting = null; throw err; });
   return booting;
 }
 
-/** Download + load the model. Idempotent. */
-export async function loadModel() {
-  if (modelLoaded) return;
-  const w = await boot();
-  say("Downloading the speech model (~31 MB, once)…");
-  const buf = await fetchMaybeGz(modelUrl(MODEL));
-  say("Starting the model…");
-  await new Promise((res) => {
-    const prev = w.onmessage;
-    w.onmessage = (ev) => {
-      const m = ev.data;
-      if (m.type === "loaded") { w.onmessage = prev; return res(); }
-      prev(ev);
-    };
-    w.postMessage({ type: "model", buf, file: MODEL }, [buf]);
-  });
-  modelLoaded = true;
+/** Download + load the model. Idempotent; concurrent callers share one download. */
+export function loadModel() {
+  if (modelLoaded) return Promise.resolve();
+  if (modelLoading) return modelLoading;
+  modelLoading = (async () => {
+    try {
+      const w = await boot();
+      say({ phase: "model", text: "Downloading the speech model (~32 MB)…", done: 0, total: 0 });
+      const buf = await fetchMaybeGz(modelUrl(MODEL), (done, total) => {
+        say({ phase: "model", text: "Downloading the speech model", done, total });
+      });
+      say({ phase: "model", text: "Starting the model…" });
+      await new Promise((res) => {
+        const prev = w.onmessage;
+        w.onmessage = (ev) => {
+          const m = ev.data;
+          if (m.type === "loaded") { w.onmessage = prev; return res(); }
+          prev(ev);
+        };
+        w.postMessage({ type: "model", buf, file: MODEL }, [buf]);
+      });
+      modelLoaded = true;
+    } finally {
+      modelLoading = null;
+    }
+  })();
+  return modelLoading;
 }
 
 /** Decode any browser-readable recording into 16 kHz mono Float32. */
@@ -245,7 +279,7 @@ export async function record() {
       if (rec.state !== "inactive") rec.stop();
       stream.getTracks().forEach((t) => t.stop());
       const blob = await stopped;
-      say("Preparing the recording…");
+      say({ phase: "audio", text: "Preparing the recording…" });
       return to16k(await blob.arrayBuffer());
     },
   };

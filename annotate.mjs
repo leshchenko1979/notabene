@@ -104,6 +104,17 @@ mark.anno-pending { background: var(--anno-pending); box-shadow: inset 0 -2px 0 
 .anno-mic[data-state="rec"] { color: #c23b2b; border-color: #c23b2b; }
 @keyframes anno-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
 .anno-mic[disabled]:not([data-state="busy"]) { opacity: .45; cursor: default; }
+.anno-dl { margin-top: 8px; }
+.anno-dl[hidden] { display: none; }
+.anno-dl-text { display: block; color: var(--anno-faint); font-size: .74em; }
+.anno-dl-track {
+  display: block; height: 3px; margin-top: 5px; border-radius: 2px;
+  background: var(--anno-border); overflow: hidden;
+}
+.anno-dl-fill {
+  display: block; height: 100%; width: 0; background: var(--anno-accent);
+  transition: width .15s linear;
+}
 .anno-hint { color: var(--anno-faint); font-size: .72em; }
 .anno-btn {
   padding: .34em .8em; color: var(--anno-fg); background: transparent;
@@ -852,7 +863,11 @@ function client() {
       (quote ? '<p class="anno-composer-quote"></p>' : "") +
       '<textarea rows="3" placeholder="' +
       (quote ? "Add a note…" : "A note about the whole document…") +
-      '"></textarea><div class="anno-composer-foot">' +
+      '"></textarea>' +
+      '<div class="anno-dl" data-dl hidden>' +
+      '<span class="anno-dl-text" data-dl-text></span>' +
+      '<span class="anno-dl-track"><span class="anno-dl-fill" data-dl-fill></span></span>' +
+      '</div><div class="anno-composer-foot">' +
       '<span class="anno-mic-wrap">' +
       '<button class="anno-btn anno-mic" data-mic type="button" data-state="idle"' +
       ' title="Dictate this note (recognised on this device)">' +
@@ -895,7 +910,25 @@ function client() {
     const micBtn = el.querySelector("[data-mic]");
     const micStop = el.querySelector("[data-mic-stop]");
     const micLabel = el.querySelector("[data-mic-label]");
+    const dlBox = el.querySelector("[data-dl]");
+    const dlText = el.querySelector("[data-dl-text]");
+    const dlFill = el.querySelector("[data-dl-fill]");
+    const dlTrack = el.querySelector(".anno-dl-track");
     let rec = null;
+
+    function dlShow(s) {
+      if (!s || !s.text) return;
+      dlBox.hidden = false;
+      const known = s.total > 0;
+      dlTrack.style.visibility = known ? "visible" : "hidden";
+      const pct = known ? Math.max(0, Math.min(1, s.done / s.total)) : 0;
+      dlFill.style.width = (pct * 100).toFixed(1) + "%";
+      dlText.textContent = known
+        ? s.text + " — " + Math.round(pct * 100) + "% · " +
+          (s.done / 1e6).toFixed(1) + " / " + (s.total / 1e6).toFixed(1) + " MB"
+        : s.text;
+    }
+    function dlHide() { dlBox.hidden = true; }
 
     function micState(state, label) {
       micBtn.dataset.state = state;
@@ -920,6 +953,12 @@ function client() {
       if (!D) { micState("idle", "No dictation"); return; }
       try {
         micState("armed", "Allow mic…");
+        D.onState(dlShow);
+        // Start the model download on the click, in parallel with the recording
+        // and the permission prompt — it is the slow step, and waiting for it
+        // only after Stop is what made the button look stuck. Errors are
+        // ignored here; transcribe() re-awaits the same promise and reports them.
+        D.loadModel().catch(function () {});
         rec = await D.record();
         micState("rec", "Listening");
         micLabel.textContent = "Stop";
@@ -936,9 +975,11 @@ function client() {
               micState("busy", "Transcribing " + Math.round(p * 100) + "%");
             });
             insert(r.text);
+            dlHide();
             micState("idle", r.text ? "Dictate" : "Heard nothing");
           } catch (err) {
             rec = null;
+            dlHide();
             micState("idle", "Failed");
             flash("Dictation failed: " + (err && err.message ? err.message : err));
           }
