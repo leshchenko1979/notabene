@@ -103,10 +103,10 @@ needs the network unless you pass `--inline-js-css`.
   under no heading at all is emitted as `(no section)`. The whole UI follows
   `prefers-color-scheme` — see `docs/annotated-dark.png`.
 
-The screenshots and gif in `docs/` predate dictation, so they show neither the mic button nor the
-panel in its current form.
-
 ![Annotating a document and copying the notes](docs/demo.gif)
+
+*The shots in `docs/` — including this gif — predate dictation, so they show neither the mic button
+nor the panel in its current form.*
 
 ## Persistence
 
