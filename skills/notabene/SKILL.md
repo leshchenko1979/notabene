@@ -5,6 +5,10 @@ description: >
   as a link; they select text, write or dictate notes, and paste the notes back
   as markdown. Use when a document needs review from the human, or when they
   ask to "notabene" a file.
+license: MIT
+compatibility: Requires Python 3 and an HTML browser.
+metadata:
+  author: leshchenko1979
 ---
 
 # notabene
