@@ -86,8 +86,24 @@ mark.anno-pending { background: var(--anno-pending); box-shadow: inset 0 -2px 0 
   outline: 0; border-color: var(--anno-link); box-shadow: 0 0 0 3px var(--anno-sel);
 }
 .anno-composer-foot {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 9px;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin-top: 9px; padding-top: .55em; border-top: 1px solid var(--anno-border);
 }
+.anno-mic {
+  display: inline-flex; align-items: center; gap: .4em;
+}
+.anno-mic .anno-mic-dot {
+  width: .55em; height: .55em; border-radius: 50%;
+  background: var(--anno-faint); transition: background .14s;
+}
+.anno-mic[data-state="armed"] .anno-mic-dot,
+.anno-mic[data-state="busy"] .anno-mic-dot { background: var(--anno-accent); }
+.anno-mic[data-state="rec"] .anno-mic-dot {
+  background: #c23b2b; animation: anno-pulse 1.1s ease-in-out infinite;
+}
+.anno-mic[data-state="rec"] { color: #c23b2b; border-color: #c23b2b; }
+@keyframes anno-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
+.anno-mic[disabled]:not([data-state="busy"]) { opacity: .45; cursor: default; }
 .anno-hint { color: var(--anno-faint); font-size: .72em; }
 .anno-btn {
   padding: .34em .8em; color: var(--anno-fg); background: transparent;
@@ -837,6 +853,11 @@ function client() {
       '<textarea rows="3" placeholder="' +
       (quote ? "Add a note…" : "A note about the whole document…") +
       '"></textarea><div class="anno-composer-foot">' +
+      '<span class="anno-mic-wrap">' +
+      '<button class="anno-btn anno-mic" data-mic type="button" data-state="idle"' +
+      ' title="Dictate this note (recognised on this device)">' +
+      '<span class="anno-mic-dot"></span><span data-mic-label>Dictate</span></button>' +
+      '<button class="anno-btn" data-mic-stop type="button" hidden>Stop</button></span>' +
       '<span class="anno-hint">' + mod + "↵ to save · Esc to cancel</span>" +
       '<span><button class="anno-btn" data-cancel>Cancel</button>' +
       '<button class="anno-btn anno-btn-primary" data-save disabled>Add note</button></span></div>';
@@ -867,6 +888,67 @@ function client() {
     }
     saveBtn.onclick = save;
     el.querySelector("[data-cancel]").onclick = function () { closeComposer(); };
+
+    // --- dictation (tinyasr, on-device) ------------------------------------
+    // Inserted at the caret rather than replacing the box: a note is often
+    // typed, then corrected by voice, then typed again.
+    const micBtn = el.querySelector("[data-mic]");
+    const micStop = el.querySelector("[data-mic-stop]");
+    const micLabel = el.querySelector("[data-mic-label]");
+    let rec = null;
+
+    function micState(state, label) {
+      micBtn.dataset.state = state;
+      if (label) micLabel.textContent = label;
+    }
+    function insert(text) {
+      if (!text) return;
+      const at = ta.selectionStart == null ? ta.value.length : ta.selectionStart;
+      const before = ta.value.slice(0, at);
+      const after = ta.value.slice(ta.selectionEnd == null ? at : ta.selectionEnd);
+      const pad = before && !/[\s]$/.test(before) ? " " : "";
+      ta.value = before + pad + text + after;
+      const pos = (before + pad + text).length;
+      ta.setSelectionRange(pos, pos);
+      saveBtn.disabled = !ta.value.trim();
+      ta.focus();
+    }
+
+    micBtn.onclick = async function () {
+      if (rec) return;
+      const D = window.__mdopenDictate;
+      if (!D) { micState("idle", "No dictation"); return; }
+      try {
+        micState("armed", "Allow mic…");
+        rec = await D.record();
+        micState("rec", "Listening");
+        micLabel.textContent = "Stop";
+        micBtn.hidden = true;
+        micStop.hidden = false;
+        micStop.onclick = async function () {
+          micStop.hidden = true;
+          micBtn.hidden = false;
+          micState("busy", "Transcribing…");
+          try {
+            const pcm = await rec.stop();
+            rec = null;
+            const r = await D.transcribe(pcm, null, function (p) {
+              micState("busy", "Transcribing " + Math.round(p * 100) + "%");
+            });
+            insert(r.text);
+            micState("idle", r.text ? "Dictate" : "Heard nothing");
+          } catch (err) {
+            rec = null;
+            micState("idle", "Failed");
+            flash("Dictation failed: " + (err && err.message ? err.message : err));
+          }
+        };
+      } catch (err) {
+        rec = null;
+        micState("idle", "Mic blocked");
+        flash("Microphone unavailable: " + (err && err.message ? err.message : err));
+      }
+    };
     ta.addEventListener("keydown", function (e) {
       if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); }
     });

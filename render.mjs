@@ -18,6 +18,24 @@ const { gfmHeadingId } = require("marked-gfm-heading-id");
 const hljs = require("highlight.js");
 import { CSS } from "./styles.mjs";
 import { ANNOTATE_CSS, ANNOTATE_JS } from "./annotate.mjs";
+// Dictation: tinyasr inlined as source text, because the page must stay a
+// single self-contained file in a temp dir — a sibling module would not load.
+// Converted from ESM to a classic script by stripping its export keywords.
+import { readFileSync as readSrc } from "node:fs";
+const DICTATE_SRC = (() => {
+  try {
+    const src = readSrc(new URL("./tinyasr-client.mjs", import.meta.url), "utf8");
+    return (
+      "\n" +
+      src
+        .replace(/^export\s+(async\s+)?function\s/gm, "$1function ")
+        .replace(/^export\s+const\s+dictate\s*=/gm, "const dictate =") +
+      "\nwindow.__mdopenDictate = dictate;\n"
+    );
+  } catch (e) {
+    return ""; // dictation simply does not appear
+  }
+})();
 
 const args = process.argv.slice(2);
 const noOpen = args.includes("--no-open");
@@ -128,6 +146,7 @@ if (isHtml) {
     const inject =
       `\n<style>${ANNOTATE_CSS}</style>\n` +
       `<script>Object.assign(document.body.dataset,{mdFile:${fileJs},mdHash:"${hash}"});</script>\n` +
+      (DICTATE_SRC ? `<script>${DICTATE_SRC}</script>\n` : "") +
       `<script>${ANNOTATE_JS}</script>\n`;
     const i = html.toLowerCase().lastIndexOf("</body>");
     html = i === -1 ? html + inject : html.slice(0, i) + inject + html.slice(i);
@@ -146,7 +165,8 @@ if (isHtml) {
 <article class="markdown-body">
 ${body}
 </article>
-${noAnnotate ? "" : `<script>${ANNOTATE_JS}</script>`}
+${noAnnotate ? "" : `${DICTATE_SRC ? `<script>${DICTATE_SRC}</script>` : ""}
+<script>${ANNOTATE_JS}</script>`}
 </body>
 </html>`;
 }

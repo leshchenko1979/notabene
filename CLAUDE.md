@@ -51,8 +51,25 @@ you and your coding agent*. Keep the scope near that.
 
 Bias toward **light**: no build step, no framework, no server, no dependencies
 beyond the four markdown/highlighting libs already in `package.json`. The whole
-thing is three `.mjs` files that concatenate strings. A change that adds
+thing is four `.mjs` files that concatenate strings. A change that adds
 infrastructure needs to earn it.
+
+Dictation is the one thing downloaded at runtime: `tinyasr-client.mjs` fetches
+~35 MiB (WASM + VAD + model) from the tinyasr CDN and vendors none of it. A
+runtime fetch is not a package dependency, but it is a real download — name it in
+docs rather than letting the next reader discover it.
+
+**The model is not cached between opens.** Measured over three consecutive opens
+in one Chromium profile (CDP `Network.loadingFinished` + `fromDiskCache`): the
+31.87 MB model is fetched in full every time — run 2 and run 3 both paid 31.87 MB
+with `fromDiskCache=False`. The small assets are erratic rather than reliably
+cached: the WASM (0.29 MB) and paragraph hints (0.68 MB) came from disk cache on
+runs 2 and 3, while the VAD (1.85 MB) was cached on run 2 and re-fetched on
+run 3. Total wire: 34.69 MB first open, then 31.87 and 33.72 MB. The CDN serves
+`cache-control: max-age=600` on all four assets and revalidates (`304`) on
+`If-None-Match` — the browser is simply not keeping every entry. That is the
+scale's cost, not a bug in the client; keeping the model across opens would need
+the Cache Storage API, which is a different piece of machinery.
 
 ## Layout
 
@@ -61,6 +78,7 @@ infrastructure needs to earn it.
 | `render.mjs` | CLI entry. Markdown → HTML, injects CSS + JS, opens browser. |
 | `styles.mjs` | Exports `CSS` — document styling, light + dark via `prefers-color-scheme`. |
 | `annotate.mjs` | Exports `ANNOTATE_CSS` + `ANNOTATE_JS` — the client annotation layer. |
+| `tinyasr-client.mjs` | On-device dictation. tinyasr WASM + model fetched from the CDN at runtime (the model on every open). Exports `boot`/`loadModel`/`record`/`transcribe`; no build step, nothing vendored. |
 
 `annotate.mjs` writes its client code as a **real function**, then stringifies it
 on export (`"(" + client.toString() + ")();"`). This keeps it readable and free
@@ -120,6 +138,21 @@ anchor (breaking every highlight) while the user is mid-comment. Any future
 agent integration replies in threads and proposes diffs; applying them is an
 explicit, terminal act that ends the review pass and re-renders.
 
+**Dictation is on-device, and off the dependency list.** The composer's
+**Dictate** button runs tinyasr as WebAssembly in the page — audio never leaves
+the machine, and there is no server to run. Recognition is **single-threaded on
+purpose**: tinyasr's threaded build needs `SharedArrayBuffer`, which needs
+COOP/COEP headers and a service worker — exactly the infrastructure this
+project refuses. The WASM, VAD, optional paragraph hints and model (~35 MiB in
+all, 31.9 MiB of it the model) are fetched from
+`https://dkaraush.github.io/tinyasr`, never vendored — and the model is fetched
+again on every open, since the browser will not hold a cache entry that large
+(see Project intent). The engine
+runs in a Worker built from a Blob URL. The transcript is inserted at the caret
+of the textarea and saved through the same `save()` path as typed text. If the
+fetch fails or the page has no `MediaRecorder`, the button says why and the
+annotation layer keeps working.
+
 ## Landmines
 
 These are real bugs that were hit and fixed. They bite silently.
@@ -146,6 +179,21 @@ the text can't reach the code element's own padding, so highlights spanning
 inline code look broken into segments. Fixed with
 `:not(pre) > code:has(mark.anno)`.
 
+**`tinyasr_file_*` is a trap; use the session API.** The file API consumes the
+whole recording, reports progress, and commits **zero words** — the transcript
+comes back empty with no error. The session API
+(`tinyasr_session_new`/`push`/`finish`) on identical audio yields the words, and
+it is the path a live mic uses anyway. Words arrive in `commit` events; `eou`
+carries only utterance punctuation (`at`, `p`), never text.
+
+**`tinyasr-client.mjs` is ESM in the repo and a classic script in the page.**
+`render.mjs` strips `export` before inlining, and only two patterns are
+stripped: `export function`/`export async function`, and
+`export const dictate`. A new `export const x = …` (or `export let`/`class`)
+leaves `export` in the inlined script — a SyntaxError that kills the whole
+dictation client at runtime, with no build step to catch it. Extend the strip
+in `render.mjs` if a new module-level export is ever needed.
+
 ## Testing
 
 There are no unit tests. Verify by driving a real browser — the selection/Range
@@ -169,6 +217,19 @@ so the shot uses the real shipped CSS:
 ```sh
 sed 's/(prefers-color-scheme: dark)/(min-width: 0px)/g' demo.html > demo-dark.html
 ```
+
+To drive dictation headless, Chromium needs the fake media device and a WAV to
+play down it (16 kHz mono is plenty; an `.ogg` has to be converted first):
+
+```sh
+chrome --use-fake-device-for-media-stream --use-fake-ui-for-media-stream \
+       --use-file-for-fake-audio-capture=/tmp/note.wav
+```
+
+Chrome's default fake device emits a sine tone, and the recognizer correctly
+answers **“Heard nothing”** — that is the right verdict on a tone, not a bug.
+Serve the page over http (`python3 -m http.server`) so `getUserMedia` is
+allowed at all.
 
 ## Deliberately not built
 
