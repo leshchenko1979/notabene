@@ -44,7 +44,7 @@
     '<div class="anno-head"><span class="anno-title">Notes <span data-count></span></span>' +
     '<button class="anno-icon" data-close title="Hide panel">›</button></div>' +
     '<div class="anno-list"></div>' +
-    '<div class="anno-foot"><button class="anno-copy" disabled>Copy for Claude</button></div>';
+    '<div class="anno-foot"><button class="anno-copy" disabled>Copy for agent</button></div>';
   const list = panel.querySelector(".anno-list");
   const copyBtn = panel.querySelector(".anno-copy");
   const countEl = panel.querySelector("[data-count]");
@@ -403,8 +403,8 @@
     copyBtn.disabled = !n;
     copyBtn.classList.remove("anno-done");
     copyBtn.textContent = n
-      ? "Copy " + n + " note" + (n > 1 ? "s" : "") + " for Claude"
-      : "Copy for Claude";
+      ? "Copy " + n + " note" + (n > 1 ? "s" : "") + " for your agent"
+      : "Copy for agent";
     list.textContent = "";
     if (!n) {
       const empty = document.createElement("div");
@@ -412,7 +412,7 @@
       empty.innerHTML =
         "Select any text to leave a note on it — or press <kbd>" + mod + "K</kbd>.<br><br>" +
         "With nothing selected, <kbd>" + mod + "K</kbd> leaves a general note on the whole document.<br><br>" +
-        "When you're done, copy everything as markdown and paste it straight into Claude.";
+        "When you're done, copy everything as markdown and paste it straight into your agent.";
       list.append(empty);
       return;
     }
@@ -465,7 +465,7 @@
 
   // --- copy ----------------------------------------------------------------
 
-  // Elide the middle of long quotes: enough head and tail for Claude to locate
+  // Elide the middle of long quotes: enough head and tail for the agent to locate
   // the passage without pasting three paragraphs back at it.
   function trim(q) {
     if (q.length <= 240) return q;
@@ -494,7 +494,7 @@
 
   function copied() {
     copyBtn.classList.add("anno-done");
-    copyBtn.textContent = "✓ Copied — paste into Claude";
+    copyBtn.textContent = "✓ Copied — paste into your agent";
     clearTimeout(copied.t);
     copied.t = setTimeout(render, 2200);
   }
