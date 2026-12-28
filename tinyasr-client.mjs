@@ -18,16 +18,35 @@
 // Models are fetched on first use (~33 MB model, plus WASM and VAD) straight
 // from the upstream CDN, which serves them with CORS `*`. Nothing is vendored,
 // so no blob enters this repository.
+//
+// LANGUAGE: a tinyasr session takes one language, and the model is en-ru-uk.
+// tinylid — spoken language ID, same upstream wasm — picks it from the speech
+// itself in its own worker; a confident answer that differs from the running
+// language drops the session and replays the recording so far in the new one.
 
 const CDN = "https://dkaraush.github.io/tinyasr";
 const WASM_URL = CDN + "/web/tinyasr.wasm";
 const VAD_URL = CDN + "/models/silero_vad.onnx.gz";
 const PARA_URL = CDN + "/models/tinypar.tpar.gz"; // optional paragraph hints
+const TINYLID_URL = CDN + "/models/tinylid.bin.gz"; // spoken language ID, 3.9 MB
 const modelUrl = (file) => CDN + "/models/" + file + ".gz";
 
 const CFG = (typeof window !== "undefined" && window.MDOPEN_DICTATE) || {};
 const MODEL = CFG.model || "en-ru-uk.tzf";
 const LANGS = CFG.langs || ["en", "ru", "uk"];
+// Auto-detect is the default. CFG.lang pins a language (no detection);
+// CFG.auto === false turns detection off without naming one.
+const AUTO = CFG.auto !== false && !CFG.lang;
+const LANG0 = CFG.lang || "en";
+// Detect once the speech heard so far (pauses not counted) is this long, and
+// take the top language when it is this sure. Later checks hear more and can
+// still correct an earlier verdict.
+const LID_AT = [[1, 0.85], [2, 0.75], [5, 0.6], [10, 0.6], [20, 0.6]];
+// A confirmed language moves only on a clearly surer answer (no ru/uk flip-flop).
+const LID_SURE = 0.8;
+// At Stop an unsure answer replaces the running language only from this
+// probability: upstream measured the top language right in 15-34% below it.
+const LID_MOVE = 0.4;
 
 // ---------------------------------------------------------------------------
 // The recognition worker. A plain string because it is instantiated from a Blob
@@ -46,6 +65,19 @@ function withPcm(a, f) {
 }
 // the library answers with a JSON array of events; a null pointer is an empty one
 const evs = (raw) => { const s = str(raw); return s ? JSON.parse(s) : []; };
+// One session per utterance, on the streaming API. (tinyasr_file_* is not
+// used: in this build it consumes the whole recording and commits zero words;
+// see CLAUDE.md.) BEAM 1 (greedy): the library default is 4, ~20% slower in
+// wasm, and a dictated note is not a transcript anyone grades.
+function sess(lang) {
+  const l = put(new TextEncoder().encode((lang || "en") + "\\0")), err = x.tinyasr_alloc(512);
+  mem()[err] = 0;
+  const s = x.tinyasr_session_new(MODELP, l[0], x.tinyasr_clock(), 1, 0, err, 512);
+  const e = str(err);
+  x.tinyasr_dealloc(err, 512); del(l);
+  if (!s) throw new Error(e || "could not start recognition");
+  return s;
+}
 
 onmessage = (ev) => {
   const m = ev.data;
@@ -72,21 +104,21 @@ onmessage = (ev) => {
       MODELP = p;
       postMessage({ type: "loaded", file: m.file });
     } else if (m.type === "start") {
-      // One session per utterance, on the streaming API. (tinyasr_file_* is
-      // not used: in this build it consumes the whole recording and commits
-      // zero words; see CLAUDE.md.)
-      //
-      // BEAM 1 (greedy): the library default is 4, ~20% slower in wasm, and a
-      // dictated note is not a transcript anyone grades.
       if (S) { x.tinyasr_session_free(S); S = 0; }
-      const l = put(new TextEncoder().encode((m.lang || "en") + "\\0")), err = x.tinyasr_alloc(512);
-      mem()[err] = 0;
-      S = x.tinyasr_session_new(MODELP, l[0], x.tinyasr_clock(), 1, 0, err, 512);
-      const e = str(err);
-      x.tinyasr_dealloc(err, 512); del(l);
-      if (!S) throw new Error(e || "could not start recognition");
+      S = sess(m.lang);
       SID = m.id;
       postMessage({ type: "started", id: SID });
+    } else if (m.type === "replay") {
+      // Auto-detect switched the language: the old session is dropped without
+      // being finished, a new one is opened in the new language and hears the
+      // recording so far. The events come back with reset: true so the live
+      // text is replaced rather than appended to.
+      if (S) { x.tinyasr_session_free(S); S = 0; }
+      S = sess(m.lang);
+      SID = m.id;
+      const ev = [];
+      for (const c of m.chunks) ev.push(...evs(withPcm(c, (p) => x.tinyasr_session_push(S, p, c.length))));
+      postMessage({ type: "events", id: SID, reset: true, ev });
     } else if (m.type === "audio") {
       // Event shapes: {type:"partial", open, tail} is the in-flight guess,
       // {type:"commit", words} settles it, {type:"replace", words} rewrites the
@@ -101,6 +133,45 @@ onmessage = (ev) => {
       SID = 0;
     }
   } catch (err) { postMessage({ type: "error", id: SID, text: String((err && err.stack) || err) }); }
+};
+`;
+
+// ---------------------------------------------------------------------------
+// The language-ID worker: tinylid lives in the SAME wasm the recognizer loads,
+// but is its own instance with its own model blob. One thread, one predict at
+// a time — the demo's helper-thread path is dropped (no SharedArrayBuffer).
+// ---------------------------------------------------------------------------
+const LID_WORKER_SRC = `
+let x = null, MEM = null, H = 0, N = 0;
+const mem = () => new Uint8Array(MEM.buffer);
+function str(p) { if (!p) return null; const m = mem(); let e = p; while (m[e]) e++; return new TextDecoder().decode(m.slice(p, e)); }
+
+onmessage = (ev) => {
+  const m = ev.data;
+  try {
+    if (m.type === "init") {
+      x = new WebAssembly.Instance(new WebAssembly.Module(m.wasm), { env: { now: () => performance.now() / 1000 } }).exports;
+      MEM = x.memory;
+      const b = new Uint8Array(m.model), p = x.tinylid_alloc(b.length);
+      mem().set(b, p);
+      H = x.tinylid_load(p, b.length);
+      x.tinylid_dealloc(p, b.length);
+      if (!H) throw new Error("could not load the language model");
+      N = x.tinylid_num_languages(H);
+      const langs = [];
+      for (let i = 0; i < N; i++) langs.push(str(x.tinylid_language(H, i)));
+      postMessage({ type: "ready", langs });
+    } else if (m.type === "predict") {
+      // 16 kHz mono; answers one probability per language (the order of
+      // tinylid_language), null when the model refused the audio.
+      const a = x.tinylid_alloc(m.x.length * 4), o = x.tinylid_alloc(N * 4);
+      new Float32Array(MEM.buffer, a, m.x.length).set(m.x);
+      const rc = x.tinylid_predict(H, a, m.x.length, 16000, 0, o);
+      const probs = new Float32Array(MEM.buffer, o, N).slice();
+      x.tinylid_dealloc(a, m.x.length * 4); x.tinylid_dealloc(o, N * 4);
+      postMessage({ type: "probs", id: m.id, probs: rc === 0 ? probs : null });
+    }
+  } catch (err) { postMessage({ type: "error", text: String((err && err.stack) || err) }); }
 };
 `;
 
@@ -190,6 +261,9 @@ let modelLoaded = false;
 let live = null; // the utterance in progress
 let liveSeq = 0;
 let onState = null;
+let lidWasm = null; // a private copy of the wasm for the tinylid worker
+let lid = null, lidLangs = null, lidLoading = null, lidSeq = 0;
+const lidWait = {};
 
 // Reads `url` to completion, reporting byte progress when it can be observed
 // (needs Content-Length — the CDN sends it). Gzip bodies are sniffed and
@@ -225,6 +299,89 @@ async function fetchMaybeGz(url, onProgress) {
 // once Content-Length is known.
 function say(msg) { if (onState) onState(msg); }
 
+// ---- language auto-detect (tinylid) --------------------------------------
+// The model blob is fetched lazily, in the background, after the engine has
+// booted: it is not part of the download progress and never blocks a first
+// dictation. Until it is loaded detect() answers null and the language stays
+// what it was.
+function lidBoot() {
+  if (lidLoading) return lidLoading;
+  lidLoading = (async () => {
+    if (!lidWasm) throw new Error("no wasm to give the language-ID worker");
+    // Fetch first, so a failed download leaves the wasm copy in place for the
+    // retry the next press makes; the worker gets a copy of it as well.
+    const model = await fetchMaybeGz(TINYLID_URL);
+    const src = URL.createObjectURL(new Blob([LID_WORKER_SRC], { type: "text/javascript" }));
+    const w = new Worker(src);
+    URL.revokeObjectURL(src);
+    await new Promise((res, rej) => {
+      w.onerror = (e) => rej(new Error(e.message || "the language-ID worker failed"));
+      w.onmessage = (ev) => {
+        const m = ev.data;
+        if (m.type === "ready") { lidLangs = m.langs; res(); }
+        else if (m.type === "probs") { const f = lidWait[m.id]; if (f) { delete lidWait[m.id]; f(m.probs); } }
+        else if (m.type === "error") {
+          // a failed predict must not leave a verdict pending forever
+          for (const k in lidWait) { const f = lidWait[k]; delete lidWait[k]; f(null); }
+          rej(new Error(m.text));
+        }
+      };
+      w.postMessage({ type: "init", wasm: lidWasm.slice(0), model }, [model]);
+    });
+    lid = w;
+    return w;
+  })().catch((err) => { lidLoading = null; throw err; });
+  return lidLoading;
+}
+
+// Top language and its probability for 16 kHz audio, or null (not loaded yet,
+// or the model refused the audio).
+function detect(x) {
+  if (!lid || !lidLangs) return Promise.resolve(null);
+  const id = ++lidSeq;
+  return new Promise((res) => {
+    lidWait[id] = (probs) => {
+      if (!probs) return res(null);
+      const top = [...probs].map((p, i) => ({ lang: lidLangs[i], p })).sort((a, b) => b.p - a.p).slice(0, 5);
+      res({ lang: top[0].lang, p: top[0].p, top });
+    };
+    lid.postMessage({ type: "predict", id, x }, [x.buffer]);
+  });
+}
+
+// Only the speech, as upstream's demo does it: 30 ms frames louder than the
+// mic's own noise floor (+12 dB, at least -55 dBFS), plus 200 ms around them.
+// Pauses and room noise never reach tinylid.
+function speechOnly(a) {
+  const hop = 480, nf = Math.floor(a.length / hop);
+  if (!nf) return a.subarray(0, 0);
+  const db = new Float32Array(nf);
+  for (let f = 0; f < nf; f++) {
+    let e = 0;
+    for (let i = f * hop; i < (f + 1) * hop; i++) e += a[i] * a[i];
+    db[f] = 10 * Math.log10(e / hop + 1e-12);
+  }
+  const floor = [...db].sort((x, y) => x - y)[Math.floor(nf * 0.1)];
+  const thr = Math.max(floor + 12, -55), pad = Math.round(0.2 / 0.03);
+  const keep = new Uint8Array(nf);
+  for (let f = 0; f < nf; f++) if (db[f] > thr) for (let g = Math.max(0, f - pad); g <= Math.min(nf - 1, f + pad); g++) keep[g] = 1;
+  const out = new Float32Array(keep.reduce((s, k) => s + k, 0) * hop);
+  let o = 0;
+  for (let f = 0; f < nf; f++) if (keep[f]) { out.set(a.subarray(f * hop, (f + 1) * hop), o); o += hop; }
+  return out;
+}
+
+// tinylid on the first `sec` s of speech of x: {lang, p, sure} when it is that
+// sure (and not "other"), null when it is not sure, undefined when there is
+// not that much speech yet.
+async function verdict(x, sec, minP) {
+  const sp = speechOnly(x);
+  if (sp.length < sec * 16000) return undefined;
+  const r = await detect(sp.slice(0, sec * 16000));
+  if (r) r.sure = r.p >= minP && r.lang !== "other";
+  return r;
+}
+
 /** Boot the engine (WASM + VAD). Idempotent; safe to call concurrently. */
 export function boot() {
   if (booting) return booting;
@@ -238,6 +395,9 @@ export function boot() {
       fetchMaybeGz(VAD_URL),
       fetchMaybeGz(PARA_URL).catch(() => null),
     ]);
+    // postMessage transfers the buffer to the recognizer's worker; tinylid
+    // needs its own instance of the same module, so keep a copy for it.
+    if (AUTO) lidWasm = wasm.slice(0);
     const src = URL.createObjectURL(new Blob([WORKER_SRC], { type: "text/javascript" }));
     const w = new Worker(src);
     URL.revokeObjectURL(src);
@@ -257,11 +417,12 @@ export function boot() {
       // Replies carry the session id so a "stopped" from the utterance that just
       // ended cannot resolve the one that replaced it.
       if (m.id !== undefined && m.id !== live.id) return;
-      if (m.type === "events") live.events(m.ev);
+      if (m.type === "events") live.events(m.ev, !!m.reset);
       else if (m.type === "stopped") live.stopped();
       else if (m.type === "error") live.fail(new Error(m.text));
     };
     worker = w;
+    if (AUTO) lidBoot().catch((err) => console.warn("tinylid: " + (err && err.message ? err.message : err)));
     return w;
   })().catch((err) => { booting = null; throw err; });
   return booting;
@@ -335,12 +496,22 @@ export async function listen(lang, onText) {
 
   const L = {
     id: ++liveSeq,
+    lang: lang || LANG0, // the running language: tinylid may switch it
+    rec: [], // every 16 kHz chunk heard, so a switch can replay the utterance
+    step: 0, // next LID_AT threshold, by speech heard
+    busy: false, // a verdict is in flight
+    confirmed: false, // tinylid already confirmed the running language
+    switching: false, // a replay is in flight: the next reset replaces the text
+    ready: false, // the session exists in the worker
     words: [], // settled by `commit` / `replace`
     open: [], // in-flight guess: the tail of what the model thinks it hears
     tail: [],
     dead: false,
     text: "",
-    events(ev) {
+    events(ev, reset) {
+      // A replay into a new session answers with reset: the words so far were
+      // recognized in the old language and are replaced wholesale.
+      if (reset) { L.words = []; L.open = []; L.tail = []; L.switching = false; }
       for (const e of ev) {
         if (e.type === "commit" && e.words) { L.words.push(...e.words); L.open = []; L.tail = []; }
         else if (e.type === "replace" && e.words) { L.words.splice(0, L.words.length, ...e.words); L.open = []; L.tail = []; }
@@ -387,13 +558,81 @@ export async function listen(lang, onText) {
         }
       }
     }
+    L.rec.push(chunk.slice()); // kept for replay; push transfers the original
     push(chunk);
+    autoStep();
+  }
+
+  // ---- auto-detect (tinylid) ---------------------------------------------
+  // One verdict at a time, at the LID_AT points of SPEECH heard. A confident
+  // answer that differs from the running language drops the session and
+  // replays the recording so far into a new one in that language.
+  function joinRec() {
+    const x = new Float32Array(L.rec.reduce((a, c) => a + c.length, 0));
+    let k = 0;
+    for (const c of L.rec) { x.set(c, k); k += c.length; }
+    return x;
+  }
+  let lidAt = 0; // recording length when a verdict was last computed
+  function autoStep() {
+    if (!AUTO || !L.ready || L.busy || L.switching || L.step >= LID_AT.length) return;
+    if (!lid || !lidLangs) return; // tinylid still loading: keep the default, keep checking
+    const [sec, minP] = LID_AT[L.step];
+    const n = L.rec.reduce((a, c) => a + c.length, 0);
+    if (n < sec * 16000 || n - lidAt < 1600) return; // 100 ms granularity
+    lidAt = n;
+    L.busy = true;
+    const x = joinRec();
+    verdict(x, sec, minP).then((r) => {
+      L.busy = false;
+      if (L.dead) return;
+      // Not that much speech yet (pauses do not count): look again once half a
+      // second more has been heard, rather than on every chunk.
+      if (r === undefined) { lidAt = n + 8000; return; }
+      if (!r) return; // the model refused the audio: try again next time
+      L.step++;
+      if (!r.sure) return;
+      if (!LANGS.includes(r.lang)) return; // the model cannot decode it: stay put
+      if (r.lang === L.lang) { L.confirmed = true; return; }
+      if (L.confirmed && r.p < LID_SURE) return;
+      L.confirmed = true;
+      switchLang(r.lang);
+    }).catch(() => { L.busy = false; });
+  }
+  function switchLang(l) {
+    if (L.dead || !L.wk || l === L.lang) return;
+    L.lang = l;
+    L.switching = true;
+    const chunks = L.rec.map((c) => c.slice());
+    L.wk.postMessage({ type: "replay", id: L.id, lang: l, chunks }, chunks.map((c) => c.buffer));
+  }
+  // At Stop: tinylid on all the speech heard (0.5-30 s), unless a check while
+  // recording already confirmed the language.
+  async function finalCheck() {
+    if (!AUTO || L.confirmed || !L.rec.length || !lid || !lidLangs) return;
+    const x = joinRec();
+    const sec = speechOnly(x).length / 16000;
+    if (sec < 0.5 || sec > 30) return;
+    const r = await verdict(x, sec, 0.6);
+    if (!r) return;
+    if (r.sure) {
+      if (!LANGS.includes(r.lang) || r.lang === L.lang) return;
+      L.confirmed = true;
+      switchLang(r.lang);
+      return;
+    }
+    // Not sure (a short phrase, or noise): the likeliest language, unless that
+    // is little more than a guess (LID_MOVE); then the recording stays in the
+    // language it was recognized in.
+    const t = r.top.find((t) => LANGS.includes(t.lang) && t.p >= LID_MOVE);
+    if (t && t.lang !== L.lang) { L.confirmed = true; switchLang(t.lang); }
   }
 
   let begin = null;
   async function stop() {
     if (mic) mic.sink = null; // stop feeding; the track stays open for the next press
     if (begin) await begin.catch(() => {}); // flush what was queued before finishing
+    if (!L.dead) await finalCheck().catch(() => {});
     if (!L.dead && L.wk) L.wk.postMessage({ type: "stop" });
     return done;
   }
@@ -411,10 +650,13 @@ export async function listen(lang, onText) {
     await ready;
     if (L.dead) return;
     L.wk = wk;
-    wk.postMessage({ type: "start", id: L.id, lang: lang || "en" });
+    if (AUTO && !lid && !lidLoading) lidBoot().catch(() => {}); // a failed background boot retries here
+    wk.postMessage({ type: "start", id: L.id, lang: L.lang });
     for (const c of q) wk.postMessage({ type: "audio", x: c }, [c.buffer]);
     q.length = 0;
     w = wk;
+    L.ready = true;
+    autoStep();
   })();
   begin.catch((err) => L.fail(err));
 
@@ -424,11 +666,19 @@ export async function listen(lang, onText) {
 export const dictate = {
   MODEL,
   LANGS,
+  AUTO,
+  LID_AT,
   boot,
   loadModel,
   listen,
   wordsToText,
-  ready: () => ({ worker: !!worker, model: modelLoaded, mic: !!(mic && mic.stream) }),
+  ready: () => ({
+    worker: !!worker,
+    model: modelLoaded,
+    mic: !!(mic && mic.stream),
+    lid: !!lidLangs,
+    lang: live ? live.lang : null,
+  }),
   onState: (fn) => { onState = fn; },
 };
 

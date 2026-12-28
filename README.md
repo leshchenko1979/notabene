@@ -3,7 +3,8 @@
 Render a Markdown file to a **self-contained, styled HTML page**, open it in
 the browser, and **annotate it** — then **copy the annotations back out as
 markdown** you can paste straight into a coding agent. The page goes out as one
-file; the one thing it downloads for itself is the voice model.
+file; the one thing it downloads for itself is the voice model and a 3.9 MB
+language-ID blob.
 
 Built for the loop where **an agent writes a doc, you read it, and you need to
 tell it what's wrong** — without tedious back-and-forth in a terminal.
@@ -18,7 +19,8 @@ md architecture.md
 
 - **One self-contained HTML file.** No server, no build step, no browser
   extension. CSS, JS, and images are all inlined into the page. The one
-  exception is dictation, which fetches its speech model from a CDN on demand.
+  exception is dictation, which fetches its speech model and language-ID blob
+  from a CDN on demand.
 - **Works in any browser** — including the ones embedded in terminals like
   cmux, or an IDE preview pane. It's just an HTML file; if something can
   render HTML, it works.
@@ -38,9 +40,11 @@ md architecture.md
   opens, and transcribes on this device (tinyasr as WebAssembly), so audio
   never leaves the machine. Click into the box, start typing, or press Stop to
   end it. It is the
-  one thing fetched at runtime — about 33 MB from a CDN, on every page you open
-  — and it needs a secure context (`file://` and `http://localhost` both
-  qualify). English by default; no flag for it.
+  one thing fetched at runtime — about 33 MB from a CDN, on every page you open,
+  plus a 3.9 MB language-ID blob fetched after it — and it needs a secure
+  context (`file://` and `http://localhost` both qualify). The language is
+  detected from the speech (en / ru / uk); `window.MDOPEN_DICTATE = {lang:"ru"}`
+  pins one.
 - **Copy for Claude** puts the whole set on your clipboard:
 
 ```
