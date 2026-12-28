@@ -9,23 +9,22 @@ description: >
 
 # mdopen — annotatable Markdown pages
 
-A CLI that turns a Markdown file into one self-contained HTML page. The human
+A CLI that turns a Markdown file into one styled HTML page. The human
 annotates it in the browser (text or voice), copies the notes, and pastes them
 back as plain markdown. Works with any agent — the feedback is just text.
 
 ## Install (once)
 
-Node ≥ 18 plus four npm dependencies (`marked`, `marked-highlight`,
-`marked-gfm-heading-id`, `highlight.js`):
+Node ≥ 18 and nothing else — `mdopen` has **zero npm dependencies**: the
+markdown parser is loaded from a CDN by the page itself.
 
 ```sh
 git clone https://github.com/leshchenko1979/mdopen && cd mdopen
-npm install          # or: bun install
 ln -s "$PWD/render.mjs" ~/.local/bin/md
 ```
 
-That is the whole install: no server, no build step, no browser extension.
-`md` runs the file in place, so edits to the repo are live.
+That is the whole install: no server, no build step, no `npm install`, no
+browser extension. `md` runs the file in place, so edits to the repo are live.
 
 > Do **not** use `npm install -g @dahbiahmed/mdopen`. That is upstream 0.3.0 and
 > ships neither dictation nor the touch selection fix — this fork adds both and
@@ -67,9 +66,12 @@ cwd you ran it from**, and that path is how you know which file to edit.
   its own when the note box opens; clicking into the box, typing, or Stop ends
   it. Language is detected from the speech (`en` / `ru` / `uk`); pin it with
   `window.MDOPEN_DICTATE = {lang:"ru"}`. Audio never leaves the browser.
-- **The one runtime download**: the speech model (~33 MB) plus a ~3.9 MB
-  language-ID blob, fetched from a CDN on every page open — not cached between
-  opens. Needs a secure context (`file://` and `http://localhost` both qualify).
+- **The runtime downloads**: the page loads marked + highlight.js (four pinned
+  scripts, ~190 KB) from jsDelivr to parse the markdown — offline it falls back
+  to showing the raw markdown. Dictation additionally fetches the speech model
+  (~33 MB) plus a ~3.9 MB language-ID blob, on every page open — not cached
+  between opens. Needs a secure context (`file://` and `http://localhost` both
+  qualify).
 - **Notes persist** in `localStorage` keyed by a hash of the markdown source:
   an unchanged file gets its notes back whatever the page's path; an edited file
   gets none. Entries older than 30 days are pruned.

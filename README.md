@@ -1,10 +1,10 @@
 # mdopen
 
-Render a Markdown file to a **self-contained, styled HTML page**, open it in
-the browser, and **annotate it** — then **copy the annotations back out as
-markdown** you can paste straight into a coding agent. The page goes out as one
-file; the one thing it downloads for itself is the voice model and a 3.9 MB
-language-ID blob.
+Render a Markdown file to a **styled HTML page**, open it in the browser, and
+**annotate it** — then **copy the annotations back out as markdown** you can
+paste straight into a coding agent. The page goes out as one file; the markdown
+parser and syntax highlighter are fetched from a CDN, and dictation downloads
+its voice model and a 3.9 MB language-ID blob.
 
 Built for the loop where **an agent writes a doc, you read it, and you need to
 tell it what's wrong** — without tedious back-and-forth in a terminal.
@@ -17,10 +17,12 @@ md architecture.md
 
 ## Why this one
 
-- **One self-contained HTML file.** No server, no build step, no browser
-  extension. CSS, JS, and images are all inlined into the page. The one
-  exception is dictation, which fetches its speech model and language-ID blob
-  from a CDN on demand.
+- **One HTML file.** No server, no build step, no browser extension, and no
+  `npm install` — the CLI has zero package dependencies. CSS, JS, and local
+  images are all inlined into the page; the markdown → HTML step runs in the
+  browser, loading marked + highlight.js from a CDN, and dictation fetches its
+  speech model and language-ID blob the same way. Offline, the page falls back
+  to showing the raw markdown in a `<pre>`.
 - **Works in any browser** — including the ones embedded in terminals like
   cmux, or an IDE preview pane. It's just an HTML file; if something can
   render HTML, it works.
@@ -28,6 +30,26 @@ md architecture.md
   so the agent can still find every one after it rewrites the doc.
 - **Agent-agnostic.** The feedback is plain markdown on your clipboard — paste
   it into Claude Code, Codex, or whatever you drive your codebase with.
+
+## What the page downloads
+
+The CLI has no dependencies; the page does the markdown work, so opening a
+rendered page makes a few requests. All are pinned versions, fetched from
+jsDelivr over HTTPS:
+
+| Asset | Why |
+| --- | --- |
+| `marked@15.0.12` | markdown → HTML |
+| `@highlightjs/cdn-assets@11.13.0` | syntax highlighting in code blocks |
+| `marked-highlight@2.2.4` | wires highlight.js into marked |
+| `marked-gfm-heading-id@4.1.5` | heading `id` slugs |
+| tinyasr model (~33 MB) + language-ID blob (~3.9 MB) | dictation only, fetched when the page opens |
+
+They are blocking `<script>` tags, so nothing renders until they land — after
+that the browser caches them like any other CDN asset. **Offline, the page
+degrades instead of breaking:** the raw markdown is shown in a `<pre>`, so you
+can still read and annotate it, and there are no page errors. HTML files
+(`md page.html`) don't fetch anything at all.
 
 ## Annotating
 
@@ -39,10 +61,9 @@ md architecture.md
 - **Dictate** instead of typing: dictation starts as soon as the note box
   opens, and transcribes on this device (tinyasr as WebAssembly), so audio
   never leaves the machine. Click into the box, start typing, or press Stop to
-  end it. It is the
-  one thing fetched at runtime — about 33 MB from a CDN, on every page you open,
-  plus a 3.9 MB language-ID blob fetched after it — and it needs a secure
-  context (`file://` and `http://localhost` both qualify). The language is
+  end it. It is the expensive download — about 33 MB from a CDN, on every page
+  you open, plus a 3.9 MB language-ID blob fetched after it — and it needs a
+  secure context (`file://` and `http://localhost` both qualify). The language is
   detected from the speech (en / ru / uk); `window.MDOPEN_DICTATE = {lang:"ru"}`
   pins one.
 - **Copy for Claude** puts the whole set on your clipboard:
@@ -95,9 +116,10 @@ Follows `prefers-color-scheme`.
 ## Images
 
 Local images referenced by the markdown are inlined into the HTML as `data:`
-URIs, so they render even though the page lives in a temp dir. Remote
-(`http(s)`) images are left as-is. Missing files get a warning on stderr and
-keep their original path.
+URIs by the CLI, so they render even though the page lives in a temp dir (the
+browser cannot read files, so this has to happen before the page is written).
+Remote (`http(s)`) images are left as-is. Missing files get a warning on stderr
+and keep their original path.
 
 ## HTML files
 
@@ -120,14 +142,15 @@ md <file.md|file.html> [--no-open] [--no-annotate] [--out <path>]
 ```
 
 - `--no-open` — print the generated path instead of opening a browser
-- `--no-annotate` — plain rendered HTML, no annotation layer
+- `--no-annotate` — plain rendered HTML, no annotation layer (the page still
+  parses the markdown from the CDN; only the annotation layer is dropped)
 - `--out <path>` — write to a specific path instead of a temp dir
 
 ## Layout
 
 | File | What it is |
 | --- | --- |
-| `render.mjs` | CLI entry: markdown → HTML, injects CSS + JS, opens the browser |
+| `render.mjs` | CLI entry: reads + hashes the markdown, inlines local images, emits the page whose boot script parses the markdown from the CDN, opens the browser |
 | `styles.mjs` | `CSS` — Notion-inspired document styling, light + dark |
 | `annotate.mjs` | `ANNOTATE_CSS` + `ANNOTATE_JS` — the client-side annotation layer |
 | `tinyasr-client.mjs` | On-device dictation — the recognizer behind the Dictate button, inlined into the page |
@@ -137,13 +160,17 @@ md <file.md|file.html> [--no-open] [--no-annotate] [--out <path>]
 
 Not on npm. This fork is not published — the `@dahbiahmed/mdopen` package is
 upstream 0.3.0 and carries neither dictation nor the touch selection fix. Run
-from a checkout; edits are live, no install step:
+from a checkout; there is nothing to install and no build step — `render.mjs`
+has **zero runtime dependencies**, so a bare clone works as-is:
 
 ```sh
 git clone https://github.com/leshchenko1979/mdopen && cd mdopen
-npm install   # or: bun install
 ln -s "$PWD/render.mjs" ~/.local/bin/md
 ```
+
+Node ≥ 18 is the only requirement. The markdown parsing happens in the page,
+which fetches marked + highlight.js from jsDelivr when you open it (see
+[What the page downloads](#what-the-page-downloads)).
 
 You get two commands, **`md`** and **`mdopen`**, both doing the same thing
 (symlink whichever you like).

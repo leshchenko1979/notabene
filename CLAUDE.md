@@ -2,11 +2,13 @@
 
 ## What this is
 
-A CLI (`md foo.md`) that renders a Markdown file to a **single self-contained
-HTML file** in a temp dir and opens it in the browser. The page carries an
-annotation layer: select text, leave notes, then copy the set back out as
-markdown to paste into a coding agent. `.html` files work too: opened **as-is**
-with only the annotation layer injected.
+A CLI (`md foo.md`) that renders a Markdown file to a **single styled HTML file**
+in a temp dir and opens it in the browser. The page carries an annotation layer:
+select text, leave notes, then copy the set back out as markdown to paste into a
+coding agent. `.html` files work too: opened **as-is** with only the annotation
+layer injected. The HTML is one file, but not self-contained: the markdown is
+parsed **in the page**, from four pinned CDN `<script>` tags (see
+§Markdown parsing), and dictation downloads its model.
 
 `md <file.md|file.html> [--no-open] [--no-annotate] [--out <path>]`. The README
 owns user-facing behaviour and the copy-format sample; this file is constraints.
@@ -30,11 +32,12 @@ light; most reading happens there.
 
 A **small open-source project**, deliberately: the idea is the copy-paste loop
 above, not a markdown annotator. Bias toward **light** — no build step, no
-framework, no server, no dependencies beyond the four markdown/highlighting libs
-in `package.json`; the whole thing is four `.mjs` files that concatenate
-strings. An added dependency or build step is a scope change: justify it against
-that loop. A runtime fetch is not a package dependency but is still a real
-download — name it in docs.
+framework, no server, and **zero npm dependencies**: Node only reads the file,
+hashes it and inlines local images; the markdown → HTML step runs in the
+browser. The whole thing is four `.mjs` files that concatenate strings. An
+added dependency or build step is a scope change: justify it against that loop.
+A runtime fetch is not a package dependency but is still a real download — name
+it in docs.
 
 **The model is not cached between opens.** Measured over two opens in one
 Chromium profile (CDP `Network.loadingFinished`): open 1 paid 34.69 MiB on the
@@ -48,7 +51,7 @@ expiry alone could explain it.
 
 | File | Role |
 | --- | --- |
-| `render.mjs` | CLI entry. Markdown → HTML, injects CSS + JS, opens browser. |
+| `render.mjs` | CLI entry. Reads + hashes the markdown, resolves the display path, inlines local images into a lookup map, emits the page whose boot script parses the markdown, opens the browser. |
 | `styles.mjs` | Exports `CSS` — document styling, light + dark via `prefers-color-scheme`. |
 | `annotate.mjs` | Exports `ANNOTATE_CSS` + `ANNOTATE_JS` — the client annotation layer. |
 | `tinyasr-client.mjs` | On-device dictation. Exports `boot`, `loadModel`, `wordsToText`, `listen`, `dictate`; `render.mjs` strips those keywords and sets `window.__mdopenDictate = dictate` — the page contract. |
@@ -59,11 +62,75 @@ stringified on export (`"(" + client.toString() + ")();"`). The client code must
 never contain a literal `</script>` and cannot close over module scope.
 
 `ln -s "$PWD/render.mjs" ~/.local/bin/md` is the README's checkout install, and
-makes edits live with no install step. `package.json` also declares `bin`
-entries (`md`, `mdopen`), so the package installs via npm — **as
+makes edits live with no install step — it is the whole install: `package.json`
+has no `dependencies`, so a bare clone runs `node render.mjs` with nothing to
+fetch from npm (there is no lockfile either — do not add one back to carry
+parser deps, they live at the CDN URLs above). `package.json` also declares
+`bin` entries (`md`, `mdopen`), so the package installs via npm — **as
 `@dahbiahmed/mdopen`, never unscoped `mdopen`** (that name 404s; npm's
 similarity rules blocked it). Keep `render.mjs` executable (it has a shebang);
 the symlink path breaks without it.
+
+## Markdown parsing is in the page, from a CDN
+
+The CLI has **no npm dependencies**. Node reads the file, hashes it, resolves
+`displayPath`, and inlines local images into a lookup map; the markdown → HTML
+step runs in the browser, so the page itself fetches its parser:
+
+| Script (blocking `<script src>`, pinned) | Global |
+| --- | --- |
+| `cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js` | `window.marked`, class `marked.Marked` |
+| `cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.13.0/highlight.min.js` | `window.hljs` |
+| `cdn.jsdelivr.net/npm/marked-highlight@2.2.4/lib/index.umd.js` | `window.markedHighlight.markedHighlight` |
+| `cdn.jsdelivr.net/npm/marked-gfm-heading-id@4.1.5/lib/index.umd.js` | `window.markedGfmHeadingId.gfmHeadingId` |
+
+**`@highlightjs/cdn-assets` is the only working browser build of hljs.**
+`highlight.js@11/lib/common.min.js` on jsDelivr is a broken Terser output full of
+`require("./core")` (2.6 KB) — unusable in a page. `cdn-assets` is the same
+library packaged for the browser. Do not switch back to `highlight.js/lib/…`.
+
+**The four tags are blocking and come before the boot script.** No `async`, no
+`defer`: the boot script (`pageBoot`, stringified into the page) runs straight
+after them and calls `marked`, so order is guaranteed by parsing order, not by a
+promise. `ANNOTATE_JS` comes after the boot script in document order and
+snapshots the article's text, so the article must already be populated when it
+runs — that is what makes the character-offset anchors work.
+
+The exact parser config is the one Node used to run: `gfmHeadingId()` +
+`markedHighlight({emptyLangClass:"hljs", langPrefix:"hljs language-",
+highlight})` + `setOptions({gfm:true, breaks:false})` + the image renderer
+producing `<img src alt title>`. If you change it, change it in `pageBoot` and
+keep the config equivalent.
+
+**Offline is a designed state, not a bug.** If any CDN script failed to load the
+boot script must not throw: it catches, clears the article and puts the raw
+markdown into `<pre class="mdopen-raw">`. The text is still readable and the
+annotation layer still mounts on it (its walking skips nothing special — the
+`<pre>` is just text). A future agent seeing that fallback in a diff should
+leave it: the alternative is a dead page and an uncaught error. Never rethrow
+there.
+
+**The boot script is stringified, like `ANNOTATE_JS`** (`"(" + pageBoot +
+")(…)";`), so it must never contain a literal `</script>` and cannot close over
+module scope. The markdown source and the image map are serialised as JS
+literals with `<` rewritten to `\u003c` (`JSON.stringify(x).replace(/</g,
+"\\u003c")`) — not inside a `<script type="text/markdown">` block, which a
+`</script>` in the source would break. Same escaping for the file path.
+
+**The image map is keyed by the href as marked reports it, not as the markdown
+spells it.** Node scans the source (inline `![alt](href)` and `[id]: href`
+definitions, skipping fenced/code spans so a code sample never triggers a
+spurious stderr warning), inlines each local file to a `data:` URI, and passes
+a `{href: dataUri}` map. The page's renderer looks the href up; a miss is
+dropped through unchanged — which is exactly the mirror of "remote/data:/missing
+paths pass through" (missing and >20 MB get a stderr note from Node). marked
+normalises hrefs (strips `<…>`, unescapes `\`-escapes) before handing them to
+the renderer, so the Node scan does `normHref` the same way; a key mismatch
+fails silently as a pass-through, not an error.
+
+**`--no-annotate` keeps the CDN + boot** — it only drops the annotation layer.
+**html mode is untouched**: no CDN, no boot, the page is opened as-is with the
+layer injected.
 
 ## Design decisions
 
@@ -79,7 +146,12 @@ drop the UI, not the restore path.
 **The copy header's path is one the agent can act on.** `data-md-file` is
 relative to the `md` invocation's cwd, absolute when the file is outside it.
 Local images become `data:` URIs at render time because the page lands in a temp
-dir where relative paths would dangle; remote URLs pass through.
+dir where relative paths would dangle; remote URLs pass through. The markdown
+source is not touched: Node scans it for image hrefs (inline `![…](href)` plus
+`[id]: href` definitions) and hands the page a lookup map, and the page's
+renderer swaps a mapped href for its data: URI, passing everything else through.
+A map miss is not an error — it is the pass-through case (remote, already-data:,
+missing file, too-large file).
 
 **html mode is string surgery, not parsing.** `<meta charset="utf-8">` when the
 page declares none, a `<base>` for relative assets (the client compensates on
@@ -247,6 +319,12 @@ Playwright **blocks `file://`**, so serve the render over http (also what
 node render.mjs README.md --no-open --out demo.html
 python3 -m http.server 8731     # then drive http://localhost:8731/demo.html
 ```
+
+A markdown render also needs the four CDN scripts to load, so a sandbox with no
+network shows the `<pre>` fallback instead of a parsed article. Block the CDN
+routes (`cdn.jsdelivr.net`) to exercise that fallback on purpose and assert zero
+page errors; otherwise let it through and assert the parsed article (headings
+with `id`s, `<table>`, `hljs` spans in a fenced code block, `data:` images).
 
 Always exercise a selection **spanning element boundaries** (starting inside
 `<code>`, ending inside `<strong>`) — single-text-node selections pass while the
