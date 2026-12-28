@@ -3,6 +3,9 @@
 Annotate a Markdown doc in your browser, get the notes back as agent-ready markdown. Python 3
 stdlib only — no server, no extension, no build step.
 
+**[Live demo](https://leshchenko1979.github.io/notabene/)** — the real annotation layer, nothing to
+install. Select text on that page, write or dictate a note, press **Copy for agent**.
+
 ## Quickstart
 
 ```sh
@@ -183,6 +186,7 @@ the page lands in a temp dir, that image will then be broken.
 | `annotate.js` | Client-side annotation layer (notes, copy, composer, selection pill) |
 | `pageBoot.js` | Page-side markdown parser boot (marked + highlight.js from the CDN, raw-markdown fallback) |
 | `tinyasr-client.js` | On-device dictation — the recognizer behind the Dictate button, linked from the CDN like the rest of the layer |
+| `docs/demo.md` | Source of the live demo page (`docs/index.html`, served by GitHub Pages) |
 | `skills/notabene/` | Agent skill — the render → annotate → apply loop as an installable `SKILL.md` |
 
 The four assets beside `render.py` must stay with it: the script reads them from its own directory

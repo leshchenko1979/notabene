@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>demo</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/styles.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/annotate.css">
+</head>
+<body data-md-file="docs/demo.md" data-md-hash="bd61441bf4f54a01">
+<article class="markdown-body"></article>
+<script src="https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.13.0/highlight.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked-highlight@2.2.4/lib/index.umd.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked-gfm-heading-id@4.1.5/lib/index.umd.js"></script>
+<script>// Page-side parser boot. Phase 1 runs after the four blocking CDN <script>
+// tags and sets window.__notabenePageBoot(md, images); render.py then inlines
+// the raw markdown and image map as JSON literals in a second script tag.
+// It must never throw: when the CDN is unavailable the raw markdown is put in
+// a <pre class="notabene-raw"> so the page stays readable and annotatable.
+// Never write a literal closing script tag in any asset: it ends the tag.
+(function () {
+  function esc(s) {
+    return String(s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  window.__notabenePageBoot = function (md, images) {
+    var article = document.querySelector(".markdown-body");
+    if (!article) return;
+    var marked = window.marked;
+    var hljs = window.hljs;
+    try {
+      if (!marked || !marked.Marked || !hljs || !hljs.highlight || !hljs.getLanguage) throw new Error("parser unavailable");
+      var mh = window.markedHighlight && window.markedHighlight.markedHighlight;
+      var gh = window.markedGfmHeadingId && window.markedGfmHeadingId.gfmHeadingId;
+      if (!mh || !gh) throw new Error("parser plugins unavailable");
+      var m = new marked.Marked(
+        gh(),
+        mh({
+          emptyLangClass: "hljs",
+          langPrefix: "hljs language-",
+          highlight: function (code, lang) {
+            var language = hljs.getLanguage(lang) ? lang : "plaintext";
+            return hljs.highlight(code, { language: language }).value;
+          },
+        })
+      );
+      m.setOptions({ gfm: true, breaks: false });
+      m.use({
+        renderer: {
+          image: function (o) {
+            var href = o.href || "";
+            var src = Object.prototype.hasOwnProperty.call(images, href) ? images[href] : href;
+            return '<img src="' + esc(src) + '" alt="' + esc(o.text || "") + '"' +
+              (o.title ? ' title="' + esc(o.title) + '"' : "") + ">";
+          },
+        },
+      });
+      article.innerHTML = m.parse(md);
+      return;
+    } catch (e) {
+      // fall through: offline, blocked CDN, or the parser threw
+    }
+    while (article.firstChild) article.removeChild(article.firstChild);
+    var pre = document.createElement("pre");
+    pre.className = "notabene-raw";
+    pre.textContent = md;
+    article.appendChild(pre);
+  };
+})();
+
+window.__notabenePageBoot("# notabene — live demo\n\nThis page was rendered from a Markdown file by `nb`. It is the real annotation\nlayer, not a screenshot: **select any text here, then write or dictate a note**\nand press **Copy for agent** to get a block you can paste back into a coding\nagent.\n\n- Drag-select a sentence → the note composer opens with the quote attached.\n- Press the mic and speak → the text lands in the box (or use the keyboard).\n- Notes are keyed to this document's content hash, so they come back on reload\n  and disappear if the document changes — a stale note is worse than no note.\n\n## What the output looks like\n\nThe copy button quotes the text, never line numbers, because the agent\nrewrites the file and line numbers drift:\n\n```\nFeedback on README.md:\n\n1. \"no server, no browser extension\"\n   → mention that the CDN is the only network call, and that nothing works offline\n2. \"Notes are keyed to the document's content hash\"\n   → say what happens to notes after the agent edits the file\n```\n\n## Markdown renders the way the source intended\n\nA table, a list, and a code block, to prove the page is a real renderer:\n\n| Input | What the page does |\n| --- | --- |\n| `nb doc.md` | renders, opens in the browser |\n| `nb doc.md --no-open` | renders, prints the path |\n| `nb doc.html` | injects the annotation layer into an existing page |\n\n1. Select text.\n2. Note it.\n3. Hand the notes back to the agent.\n\nInline code like `--out /tmp/page.html`, **bold**, *italic*, and a\n[link back to the repo](https://github.com/leshchenko1979/notabene).\n\n> A blockquote to show the typography.\n\n## Try it for real\n\n```sh\ngit clone https://github.com/leshchenko1979/notabene && cd notabene\nmkdir -p ~/.local/bin\nln -sf \"$PWD/render.py\" ~/.local/bin/nb\nnb README.md\n```\n\nYou need Python 3 and nothing else — no Node, no build step, no server.\n",{});</script>
+<script src="https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/tinyasr-client.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/annotate.js"></script>
+</body>
+</html>
