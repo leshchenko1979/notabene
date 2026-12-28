@@ -131,26 +131,37 @@ md <file.md|file.html> [--no-open] [--no-annotate] [--out <path>]
 | `styles.mjs` | `CSS` — Notion-inspired document styling, light + dark |
 | `annotate.mjs` | `ANNOTATE_CSS` + `ANNOTATE_JS` — the client-side annotation layer |
 | `tinyasr-client.mjs` | On-device dictation — the recognizer behind the Dictate button, inlined into the page |
+| `skills/mdopen/` | Agent skill — the render → annotate → apply loop as an installable `SKILL.md` |
 
 ## Install
 
+Not on npm. This fork is not published — the `@dahbiahmed/mdopen` package is
+upstream 0.3.0 and carries neither dictation nor the touch selection fix. Run
+from a checkout; edits are live, no install step:
+
 ```sh
-npm install -g @dahbiahmed/mdopen
+git clone https://github.com/leshchenko1979/mdopen && cd mdopen
+npm install   # or: bun install
+ln -s "$PWD/render.mjs" ~/.local/bin/md
 ```
 
-You get two commands, **`md`** and **`mdopen`**, both doing the same thing.
-(The name must be scoped — there is no unscoped `mdopen` on npm.)
+You get two commands, **`md`** and **`mdopen`**, both doing the same thing
+(symlink whichever you like).
 
 > **oh-my-zsh users:** it aliases `md` to `mkdir -p`, and the alias wins over
 > the command. Use `mdopen`, or put `unalias md` in your `~/.zshrc`.
 
-Or run straight from a checkout — edits are live, no install step:
+### As an agent skill
+
+The loop — render, hand the human a link, collect the notes, apply them — is
+also shipped as a skill for whichever agent you drive:
 
 ```sh
-git clone https://github.com/dahbiahmed/mdopen && cd mdopen
-npm install   # or: bun install
-ln -s "$PWD/render.mjs" ~/.local/bin/md
+ln -s "$PWD/skills/mdopen" ~/.claude/skills/mdopen   # Claude Code
 ```
+
+Point your harness at `skills/mdopen/SKILL.md` however it discovers skills;
+the file is plain frontmatter + markdown, no harness-specific glue.
 
 ## A note on trust
 
