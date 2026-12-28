@@ -264,4 +264,6 @@ body.anno-open .anno-fab { opacity: 0; transform: scale(.9) translateY(6px); poi
    when the composer takes focus, which unscales the layout mid-typing. */
 @media (pointer: coarse) {
   .anno-composer textarea { font-size: 16px; }
+  /* a phone has no ⌘ / Ctrl — the composer's keystroke hint is noise there */
+  .anno-hint { display: none; }
 }
