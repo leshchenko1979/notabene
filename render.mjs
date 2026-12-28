@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// mdopen — render a Markdown file to a styled HTML page in the temp dir and
+// notabene — render a Markdown file to a styled HTML page in the temp dir and
 // open it in the default browser.
 //
 // The markdown is parsed in the page, from a CDN, so this CLI has no package
@@ -25,7 +25,7 @@ const DICTATE_SRC = (() => {
       src
         .replace(/^export\s+(async\s+)?function\s/gm, "$1function ")
         .replace(/^export\s+const\s+dictate\s*=/gm, "const dictate =") +
-      "\nwindow.__mdopenDictate = dictate;\n"
+      "\nwindow.__notabeneDictate = dictate;\n"
     );
   } catch (e) {
     console.error(`md: dictation unavailable — cannot read tinyasr-client.mjs (${e.code || e.message})`);
@@ -242,7 +242,7 @@ function pageBoot(md, images) {
   }
   while (article.firstChild) article.removeChild(article.firstChild);
   var pre = document.createElement("pre");
-  pre.className = "mdopen-raw";
+  pre.className = "notabene-raw";
   pre.textContent = md;
   article.appendChild(pre);
 }

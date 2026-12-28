@@ -295,7 +295,9 @@ function client() {
   // (html mode) has no such wrapper, so the whole body is the article. The UI
   // is appended to body too — everything that reads text must skip it (inUI).
   const article = document.querySelector(".markdown-body") || body;
-  const PREFIX = "mdopen:v1:";
+  // Storage prefix renamed with the project: notes saved under the old key are
+  // dropped by design.
+  const PREFIX = "notabene:v1:";
   const KEY = PREFIX + (body.dataset.mdHash || "nohash");
   const MAX_AGE = 30 * 864e5;
   const MAX_DOCS = 40;
@@ -1030,7 +1032,7 @@ function client() {
 
     micBtn.onclick = async function () {
       if (dict) return; // a second press while the mic is opening is a no-op
-      const D = window.__mdopenDictate;
+      const D = window.__notabeneDictate;
       if (!D || !D.listen) { micState("idle", "No dictation"); return; }
       const d = { stop: null, cancelled: false };
       dict = d;
@@ -1092,7 +1094,7 @@ function client() {
     // so the box opens with the mic already listening (the permission prompt,
     // once per page, is the only gate). Stop, a click in the box or typing
     // ends it; so does closing the composer.
-    if (window.__mdopenDictate && window.__mdopenDictate.listen) micBtn.click();
+    if (window.__notabeneDictate && window.__notabeneDictate.listen) micBtn.click();
   }
 
   // --- wiring --------------------------------------------------------------

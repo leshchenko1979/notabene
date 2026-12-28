@@ -1,21 +1,27 @@
 {
-  "name": "@dahbiahmed/mdopen",
-  "version": "0.3.0",
+  "name": "notabene",
+  "version": "0.4.0",
   "description": "Render a Markdown file to a styled HTML page, annotate it in the browser, and copy the notes back out as markdown for a coding agent.",
   "type": "module",
   "license": "MIT",
-  "author": "Ahmed Dahbi",
+  "author": "Alexey Leshchenko",
+  "contributors": [
+    {
+      "name": "Ahmed Dahbi",
+      "url": "https://github.com/dahbiahmed/mdopen"
+    }
+  ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/dahbiahmed/mdopen.git"
+    "url": "git+https://github.com/leshchenko1979/notabene.git"
   },
-  "homepage": "https://github.com/dahbiahmed/mdopen#readme",
+  "homepage": "https://github.com/leshchenko1979/notabene#readme",
   "bugs": {
-    "url": "https://github.com/dahbiahmed/mdopen/issues"
+    "url": "https://github.com/leshchenko1979/notabene/issues"
   },
   "bin": {
     "md": "render.mjs",
-    "mdopen": "render.mjs"
+    "notabene": "render.mjs"
   },
   "files": [
     "render.mjs",
@@ -30,7 +36,10 @@
     "review",
     "claude",
     "coding-agent",
-    "feedback"
+    "feedback",
+    "dictation",
+    "voice",
+    "speech"
   ],
   "engines": {
     "node": ">=18"

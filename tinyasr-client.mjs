@@ -1,12 +1,12 @@
-// tinyasr-client.mjs — on-device dictation for mdopen.
+// tinyasr-client.mjs — on-device dictation for notabene.
 //
 // Speech recognition from https://github.com/dkaraush/tinyasr, running as
 // WebAssembly in the page: audio never leaves the machine, and there is no
-// server to run, which is what keeps mdopen's "no infrastructure" rule intact.
+// server to run, which is what keeps notabene's "no infrastructure" rule intact.
 //
 // SINGLE-THREADED, deliberately. tinyasr's multi-thread build needs
 // SharedArrayBuffer, which in turn needs COOP/COEP headers and a service worker
-// to inject them on a static host — exactly the infrastructure mdopen's
+// to inject them on a static host — exactly the infrastructure notabene's
 // CLAUDE.md refuses. One thread costs speed, not correctness.
 //
 // LIVE: the microphone is read at the device's own rate by an AudioWorklet that
@@ -31,7 +31,7 @@ const PARA_URL = CDN + "/models/tinypar.tpar.gz"; // optional paragraph hints
 const TINYLID_URL = CDN + "/models/tinylid.bin.gz"; // spoken language ID, 3.9 MB
 const modelUrl = (file) => CDN + "/models/" + file + ".gz";
 
-const CFG = (typeof window !== "undefined" && window.MDOPEN_DICTATE) || {};
+const CFG = (typeof window !== "undefined" && window.NOTABENE_DICTATE) || {};
 const MODEL = CFG.model || "en-ru-uk.tzf";
 const LANGS = CFG.langs || ["en", "ru", "uk"];
 // Auto-detect is the default. CFG.lang pins a language (no detection);
@@ -682,4 +682,4 @@ export const dictate = {
   onState: (fn) => { onState = fn; },
 };
 
-if (typeof window !== "undefined") window.__mdopenDictate = dictate;
+if (typeof window !== "undefined") window.__notabeneDictate = dictate;
