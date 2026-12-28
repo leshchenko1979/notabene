@@ -1,0 +1,267 @@
+:root {
+  --anno-w: 340px;
+  --anno-accent: #d9730d;
+  --anno-accent-soft: #d9730d1f;
+  --anno-ease: cubic-bezier(.2,.8,.2,1);
+  --anno-pending: #fdecc8;
+  /* Own copy of the styles.css palette (same values, --anno-* names) so the
+     layer renders identically when injected into an arbitrary HTML page and
+     never collides with host CSS variables. Update both when theming. */
+  --anno-bg:#ffffff; --anno-fg:#37352f; --anno-muted:#787066; --anno-faint:#9b9689;
+  --anno-border:#37352f1a; --anno-border-strong:#37352f2e; --anno-link:#2383e2;
+  --anno-code-fg:#eb5757; --anno-code-bg:#37352f0f; --anno-block-bg:#f7f6f3;
+  --anno-mark:#fdecc8; --anno-sel:#2383e240; --anno-ok:#448361;
+  --anno-shadow:0 1px 2px #37352f14, 0 6px 24px #37352f0f;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --anno-accent: #ffa344; --anno-accent-soft: #ffa3441f;
+    --anno-pending: #56452766;
+    --anno-bg:#191919; --anno-fg:#d4d4d2; --anno-muted:#9b9b98; --anno-faint:#6f6f6c;
+    --anno-border:#ffffff17; --anno-border-strong:#ffffff26; --anno-link:#529cca;
+    --anno-code-fg:#ff7369; --anno-code-bg:#ffffff12; --anno-block-bg:#252525;
+    --anno-mark:#56452766; --anno-sel:#529cca40; --anno-ok:#4dab9a;
+    --anno-shadow:0 1px 2px #0000004d, 0 6px 24px #00000040;
+  }
+}
+body { transition: padding-right .24s var(--anno-ease); }
+@media (min-width: 1060px) {
+  body.anno-open { padding-right: var(--anno-w); }
+}
+/* Highlights */
+mark.anno, mark.anno-pending {
+  background: var(--anno-mark); border-radius: 2px; padding: .05em 0;
+  box-shadow: inset 0 -2px 0 transparent;
+  transition: background .14s, box-shadow .14s;
+}
+mark.anno { cursor: pointer; }
+mark.anno:hover { box-shadow: inset 0 -2px 0 var(--anno-accent); }
+mark.anno.anno-active {
+  background: var(--anno-accent-soft); box-shadow: inset 0 -2px 0 var(--anno-accent);
+}
+mark.anno-pending { background: var(--anno-pending); box-shadow: inset 0 -2px 0 var(--anno-accent); }
+/* Inline code has its own padding, which a mark around the text alone can't
+   reach — tint the code element itself so the highlight reads as continuous. */
+:not(pre) > code:has(mark.anno) { background: var(--anno-mark); }
+:not(pre) > code:has(mark.anno.anno-active) { background: var(--anno-accent-soft); }
+:not(pre) > code:has(mark.anno-pending) { background: var(--anno-pending); }
+/* Selection pill */
+.anno-pill {
+  position: absolute; z-index: 45; display: flex; align-items: center; gap: 6px;
+  padding: .42em .7em .42em .6em; color: var(--anno-fg); background: var(--anno-bg);
+  border: 1px solid var(--anno-border-strong); border-radius: 8px;
+  box-shadow: var(--anno-shadow); font: inherit; font-size: .78em; font-weight: 600;
+  cursor: pointer; white-space: nowrap;
+  animation: anno-pop .13s var(--anno-ease);
+}
+.anno-pill:hover { background: var(--anno-block-bg); }
+.anno-pill svg { width: 13px; height: 13px; opacity: .75; }
+.anno-pill .anno-kbd { color: var(--anno-faint); font-size: .9em; font-weight: 500; }
+/* Touch devices. The selection pill is revealed by selectionchange (see the
+   wiring below) and must be finger-sized; 16px in the textarea keeps mobile
+   browsers from zooming the page when the composer takes focus. */
+@media (pointer: coarse) {
+  .anno-pill { font-size: .9em; padding: .58em .95em; gap: 7px; }
+  .anno-panel { width: min(var(--anno-w), 100vw); }
+}
+/* Composer */
+.anno-composer {
+  position: absolute; z-index: 46; width: 328px; padding: 12px;
+  max-width: calc(100vw - 24px);
+  background: var(--anno-bg); border: 1px solid var(--anno-border-strong);
+  border-radius: 12px; box-shadow: var(--anno-shadow);
+  animation: anno-pop .16s var(--anno-ease);
+}
+.anno-composer-quote {
+  margin: 0 0 9px; padding-left: 8px; color: var(--anno-muted);
+  border-left: 2px solid var(--anno-accent); font-size: .78em; line-height: 1.45;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.anno-composer textarea {
+  display: block; width: 100%; min-height: 68px; resize: vertical;
+  padding: 9px 10px; color: var(--anno-fg); background: var(--anno-block-bg);
+  border: 1px solid var(--anno-border); border-radius: 8px;
+  font: inherit; font-size: .88em; line-height: 1.55;
+  transition: border-color .12s, box-shadow .12s;
+}
+.anno-composer textarea::placeholder { color: var(--anno-faint); }
+.anno-composer textarea:focus {
+  outline: 0; border-color: var(--anno-link); box-shadow: 0 0 0 3px var(--anno-sel);
+}
+.anno-composer-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin-top: 9px; padding-top: .55em; border-top: 1px solid var(--anno-border);
+}
+.anno-mic {
+  display: inline-flex; align-items: center; gap: .4em;
+}
+.anno-mic .anno-mic-dot {
+  width: .55em; height: .55em; border-radius: 50%;
+  background: var(--anno-faint); transition: background .14s;
+}
+.anno-mic[data-state="armed"] .anno-mic-dot,
+.anno-mic[data-state="busy"] .anno-mic-dot { background: var(--anno-accent); }
+.anno-mic[data-state="rec"] .anno-mic-dot {
+  background: #c23b2b; animation: anno-pulse 1.1s ease-in-out infinite;
+}
+.anno-mic[data-state="rec"] { color: #c23b2b; border-color: #c23b2b; }
+@keyframes anno-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
+.anno-mic[disabled]:not([data-state="busy"]) { opacity: .45; cursor: default; }
+.anno-dl { margin-top: 8px; }
+.anno-dl[hidden] { display: none; }
+.anno-dl-text { display: block; color: var(--anno-faint); font-size: .74em; }
+.anno-dl-track {
+  display: block; height: 3px; margin-top: 5px; border-radius: 2px;
+  background: var(--anno-border); overflow: hidden;
+}
+.anno-dl-fill {
+  display: block; height: 100%; width: 0; background: var(--anno-accent);
+  transition: width .15s linear;
+}
+.anno-hint { color: var(--anno-faint); font-size: .72em; }
+.anno-btn {
+  padding: .34em .8em; color: var(--anno-fg); background: transparent;
+  border: 1px solid transparent; border-radius: 6px;
+  font: inherit; font-size: .8em; font-weight: 600; cursor: pointer;
+  transition: background .12s, opacity .12s;
+}
+.anno-btn:hover { background: var(--anno-code-bg); }
+.anno-btn-primary { color: #fff; background: var(--anno-link); }
+.anno-btn-primary:hover { background: var(--anno-link); filter: brightness(1.08); }
+.anno-btn-primary:disabled { opacity: .4; cursor: default; filter: none; }
+/* Sidebar */
+.anno-panel {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 30;
+  display: flex; flex-direction: column; width: var(--anno-w);
+  background: var(--anno-bg); border-left: 1px solid var(--anno-border);
+  visibility: hidden; transform: translateX(100%);
+  transition: transform .24s var(--anno-ease), visibility .24s;
+}
+body.anno-open .anno-panel { visibility: visible; transform: none; }
+.anno-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 15px 12px 15px 16px; border-bottom: 1px solid var(--anno-border);
+}
+.anno-title {
+  display: flex; align-items: baseline; gap: 7px;
+  font-size: .78em; font-weight: 700; letter-spacing: .05em;
+  text-transform: uppercase; color: var(--anno-muted);
+}
+.anno-title span { color: var(--anno-faint); font-weight: 600; letter-spacing: 0; }
+.anno-icon {
+  display: grid; place-items: center; width: 26px; height: 26px; padding: 0;
+  color: var(--anno-muted); background: none; border: 0; border-radius: 6px;
+  font-size: 1.1em; line-height: 1; cursor: pointer; transition: background .12s, color .12s;
+}
+.anno-icon:hover { color: var(--anno-fg); background: var(--anno-code-bg); }
+.anno-list { flex: 1; overflow-y: auto; padding: 10px; scroll-behavior: smooth; }
+.anno-empty { padding: 30px 20px; color: var(--anno-muted); font-size: .84em; line-height: 1.7; }
+.anno-empty kbd { font-size: .85em; }
+.anno-card {
+  position: relative; padding: 11px 12px; margin-bottom: 8px; cursor: pointer;
+  background: var(--anno-block-bg); border: 1px solid var(--anno-border);
+  border-radius: 10px;
+  transition: border-color .14s, box-shadow .14s, transform .14s var(--anno-ease);
+}
+.anno-card:hover { border-color: var(--anno-border-strong); transform: translateX(-2px); }
+.anno-card.anno-active {
+  border-color: var(--anno-accent); box-shadow: 0 0 0 1px var(--anno-accent), var(--anno-shadow);
+}
+.anno-card.anno-new { animation: anno-slide .26s var(--anno-ease); }
+.anno-sec {
+  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--anno-muted); font-size: .68em; font-weight: 700; letter-spacing: .05em;
+  text-transform: uppercase; margin-bottom: 6px; padding-right: 46px;
+}
+.anno-quote {
+  color: var(--anno-muted); font-size: .77em; line-height: 1.45; margin-bottom: 7px;
+  padding-left: 8px; border-left: 2px solid var(--anno-border-strong);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  transition: border-color .14s;
+}
+.anno-card:hover .anno-quote, .anno-card.anno-active .anno-quote { border-left-color: var(--anno-accent); }
+.anno-text { font-size: .85em; line-height: 1.55; white-space: pre-wrap; word-break: break-word; }
+.anno-del, .anno-edit {
+  position: absolute; top: 7px; display: grid; place-items: center;
+  width: 22px; height: 22px; padding: 0; opacity: 0;
+  color: var(--anno-muted); background: none; border: 0; border-radius: 5px;
+  font-size: 1.05em; line-height: 1; cursor: pointer;
+  transition: opacity .12s, color .12s, background .12s;
+}
+.anno-del { right: 7px; }
+.anno-edit { right: 31px; font-size: .85em; }
+.anno-card:hover .anno-del, .anno-del:focus-visible,
+.anno-card:hover .anno-edit, .anno-edit:focus-visible { opacity: 1; }
+.anno-del:hover, .anno-edit:hover { color: var(--anno-code-fg); background: var(--anno-code-bg); }
+.anno-edit-ta {
+  display: block; width: 100%; min-height: 54px; resize: vertical;
+  padding: 7px 8px; color: var(--anno-fg); background: var(--anno-bg);
+  border: 1px solid var(--anno-link); border-radius: 6px;
+  font: inherit; font-size: .85em; line-height: 1.55;
+}
+.anno-edit-ta:focus { outline: 0; box-shadow: 0 0 0 3px var(--anno-sel); }
+.anno-foot { padding: 10px; border-top: 1px solid var(--anno-border); }
+.anno-copy {
+  display: flex; align-items: center; justify-content: center; gap: 7px;
+  width: 100%; padding: .65em; color: #fff; background: var(--anno-link);
+  border: 0; border-radius: 8px; font: inherit; font-size: .85em;
+  font-weight: 600; cursor: pointer; transition: background .14s, opacity .14s;
+}
+.anno-copy:hover:not(:disabled) { filter: brightness(1.08); }
+.anno-copy:disabled { opacity: .4; cursor: default; }
+.anno-copy.anno-done { background: var(--anno-ok); }
+/* Floating toggle */
+.anno-fab {
+  position: fixed; right: 20px; bottom: 20px; z-index: 30;
+  display: flex; align-items: center; gap: 8px; padding: .58em .95em;
+  color: var(--anno-fg); background: var(--anno-bg);
+  border: 1px solid var(--anno-border-strong); border-radius: 999px;
+  box-shadow: var(--anno-shadow); font: inherit; font-size: .82em;
+  font-weight: 600; cursor: pointer;
+  transition: transform .2s var(--anno-ease), opacity .2s, border-color .12s;
+}
+.anno-fab:hover { border-color: var(--anno-fg); }
+.anno-fab svg { width: 14px; height: 14px; opacity: .7; }
+body.anno-open .anno-fab { opacity: 0; transform: scale(.9) translateY(6px); pointer-events: none; }
+.anno-count {
+  min-width: 17px; padding: 1px 5px; color: #fff; background: var(--anno-accent);
+  border-radius: 999px; font-size: .82em; line-height: 1.5; text-align: center;
+}
+.anno-toast {
+  position: fixed; left: 50%; bottom: 26px; z-index: 50;
+  transform: translate(-50%, 10px); opacity: 0; pointer-events: none;
+  padding: .55em 1.05em; color: var(--anno-bg); background: var(--anno-fg);
+  border-radius: 999px; font-size: .8em; font-weight: 600;
+  transition: opacity .18s var(--anno-ease), transform .18s var(--anno-ease);
+}
+.anno-toast.anno-show { opacity: 1; transform: translate(-50%, 0); }
+@keyframes anno-pop {
+  from { opacity: 0; transform: translateY(4px) scale(.97); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes anno-slide {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, .anno-panel, .anno-card, .anno-fab, body { transition: none !important; animation: none !important; }
+}
+@media print {
+  .anno-panel, .anno-fab, .anno-composer, .anno-toast, .anno-pill { display: none !important; }
+  body.anno-open { padding-right: 0; }
+  mark.anno { background: none; box-shadow: none; }
+}
+/* Last so the font-family beats the earlier font:inherit shorthands: the UI
+   must not depend on the host page's font or text color when injected into
+   arbitrary HTML. Values mirror the styles.css body rule. */
+.anno-pill, .anno-composer, .anno-panel, .anno-fab, .anno-toast {
+  font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    "Helvetica Neue", Helvetica, Arial, sans-serif;
+  color: var(--anno-fg);
+}
+/* Kept last so it beats the .88em textarea rule above (equal specificity ->
+   source order wins). 16px is what stops mobile browsers zooming the page
+   when the composer takes focus, which unscales the layout mid-typing. */
+@media (pointer: coarse) {
+  .anno-composer textarea { font-size: 16px; }
+}

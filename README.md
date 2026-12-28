@@ -18,11 +18,11 @@ md architecture.md
 ## Why this one
 
 - **One HTML file.** No server, no build step, no browser extension, and no
-  `npm install` — the CLI has zero package dependencies. CSS, JS, and local
-  images are all inlined into the page; the markdown → HTML step runs in the
-  browser, loading marked + highlight.js from a CDN, and dictation fetches its
-  speech model and language-ID blob the same way. Offline, the page falls back
-  to showing the raw markdown in a `<pre>`.
+  package install — the CLI uses only the Python 3 standard library. CSS, JS,
+  and local images are all inlined into the page; the markdown → HTML step runs
+  in the browser, loading marked + highlight.js from a CDN, and dictation
+  fetches its speech model and language-ID blob the same way. Offline, the page
+  falls back to showing the raw markdown in a `<pre>`.
 - **Works in any browser** — including the ones embedded in terminals like
   cmux, or an IDE preview pane. It's just an HTML file; if something can
   render HTML, it works.
@@ -150,31 +150,34 @@ md <file.md|file.html> [--no-open] [--no-annotate] [--out <path>]
 
 | File | What it is |
 | --- | --- |
-| `render.mjs` | CLI entry: reads + hashes the markdown, inlines local images, emits the page whose boot script parses the markdown from the CDN, opens the browser |
-| `styles.mjs` | `CSS` — Notion-inspired document styling, light + dark |
-| `annotate.mjs` | `ANNOTATE_CSS` + `ANNOTATE_JS` — the client-side annotation layer |
-| `tinyasr-client.mjs` | On-device dictation — the recognizer behind the Dictate button, inlined into the page |
+| `render.py` | CLI entry: reads + hashes the markdown, inlines local images, emits the page whose boot script parses the markdown from the CDN, opens the browser |
+| `styles.css` | Notion-inspired document styling, light + dark |
+| `annotate.css` | Client-side annotation layer styling |
+| `annotate.js` | Client-side annotation layer (notes, copy, composer, selection pill) |
+| `pageBoot.js` | Page-side markdown parser boot (marked + highlight.js from the CDN, raw-markdown fallback) |
+| `tinyasr-client.js` | On-device dictation — the recognizer behind the Dictate button, inlined into the page |
 | `skills/notabene/` | Agent skill — the render → annotate → apply loop as an installable `SKILL.md` |
 
 ## Install
 
-Not on npm — notabene is not published to any registry. The
-`@dahbiahmed/mdopen` package on npm is the upstream tool at 0.3.0, which
-carries neither dictation nor the touch selection fix. Run from a checkout;
-there is nothing to install and no build step — `render.mjs` has **zero runtime
-dependencies**, so a bare clone works as-is:
+Not published to any registry. The `@dahbiahmed/mdopen` package on npm is the
+upstream tool at 0.3.0, which carries neither dictation nor the touch selection
+fix. Run from a checkout; there is nothing to install and no build step —
+`render.py` has **zero third-party dependencies** (Python 3 standard library
+only), so a bare clone works as-is:
 
 ```sh
 git clone https://github.com/leshchenko1979/notabene && cd notabene
-ln -s "$PWD/render.mjs" ~/.local/bin/md
+ln -s "$PWD/render.py" ~/.local/bin/md
 ```
 
-Node ≥ 18 is the only requirement. The markdown parsing happens in the page,
-which fetches marked + highlight.js from jsDelivr when you open it (see
+Python 3 is the only requirement — no packages to install, no `npm` or `pip`.
+The markdown parsing happens in the page, which fetches marked + highlight.js
+from jsDelivr when you open it (see
 [What the page downloads](#what-the-page-downloads)).
 
 You get two commands, **`md`** and **`notabene`**, both doing the same thing
-(`~/.local/bin/md` and `~/.local/bin/notabene` both symlink to `render.mjs`, or
+(`~/.local/bin/md` and `~/.local/bin/notabene` both symlink to `render.py`, or
 symlink whichever you like).
 
 > **oh-my-zsh users:** it aliases `md` to `mkdir -p`, and the alias wins over

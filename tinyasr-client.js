@@ -1,4 +1,4 @@
-// tinyasr-client.mjs — on-device dictation for notabene.
+// tinyasr-client.js — on-device dictation for notabene.
 //
 // Speech recognition from https://github.com/dkaraush/tinyasr, running as
 // WebAssembly in the page: audio never leaves the machine, and there is no
@@ -383,7 +383,7 @@ async function verdict(x, sec, minP) {
 }
 
 /** Boot the engine (WASM + VAD). Idempotent; safe to call concurrently. */
-export function boot() {
+function boot() {
   if (booting) return booting;
   booting = (async () => {
     say({ phase: "engine", text: "Loading the speech engine…" });
@@ -429,7 +429,7 @@ export function boot() {
 }
 
 /** Download + load the model. Idempotent; concurrent callers share one download. */
-export function loadModel() {
+function loadModel() {
   if (modelLoaded) return Promise.resolve();
   if (modelLoading) return modelLoading;
   modelLoading = (async () => {
@@ -458,7 +458,7 @@ export function loadModel() {
 }
 
 /** tinyasr word tokens -> plain text, honouring its `join` flag. */
-export function wordsToText(words) {
+function wordsToText(words) {
   let s = "";
   words.forEach((w, i) => {
     const t = w.text;
@@ -482,7 +482,7 @@ export function wordsToText(words) {
  * seconds of an utterance are not lost while ~33 MB arrives — the fetch starts
  * on the press, in parallel with the permission prompt.
  */
-export async function listen(lang, onText) {
+async function listen(lang, onText) {
   // One utterance at a time. A previous one can still be unwinding (its
   // composer was closed mid-flight, so its stop() was fired and the worker has
   // not answered yet): end it and wait, rather than refusing the new press.
@@ -663,7 +663,7 @@ export async function listen(lang, onText) {
   return { stop };
 }
 
-export const dictate = {
+const dictate = {
   MODEL,
   LANGS,
   AUTO,
@@ -681,5 +681,4 @@ export const dictate = {
   }),
   onState: (fn) => { onState = fn; },
 };
-
-if (typeof window !== "undefined") window.__notabeneDictate = dictate;
+window.__notabeneDictate = dictate;

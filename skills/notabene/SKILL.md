@@ -15,17 +15,18 @@ back as plain markdown. Works with any agent — the feedback is just text.
 
 ## Install (once)
 
-Node ≥ 18 and nothing else — `notabene` has **zero npm dependencies**: the
-markdown parser is loaded from a CDN by the page itself.
+Python 3 and nothing else — `notabene` has **zero third-party dependencies**
+(standard library only): the markdown parser is loaded from a CDN by the page
+itself.
 
 ```sh
 git clone https://github.com/leshchenko1979/notabene && cd notabene
-ln -s "$PWD/render.mjs" ~/.local/bin/md
+ln -s "$PWD/render.py" ~/.local/bin/md
 ```
 
-That is the whole install: no server, no build step, no `npm install`, no
+That is the whole install: no server, no build step, no `pip install`, no
 browser extension. `md` runs the file in place, so edits to the repo are live.
-The package also exposes a `notabene` command, so `ln -s "$PWD/render.mjs"
+The same script also works as a `notabene` command, so `ln -s "$PWD/render.py"
 ~/.local/bin/notabene` works the same way.
 
 > Do **not** use `npm install -g @dahbiahmed/mdopen`. notabene is **not
@@ -104,8 +105,7 @@ being rewritten into different line numbers — but not into different wording.
 
 ## When you change notabene itself
 
-Read `CLAUDE.md` in the repo first. The two that bite: client code is inlined as
-a string, so it cannot close over module scope and must never contain a literal
-`</script>`; and never read a quote out of a DOM Range after wrapping or
-`normalize()`. Verify UI changes by driving a real browser, not by reading the
-diff.
+Two traps that bite: client code is inlined into the page as plain script text,
+so it cannot close over module scope and must never contain a literal `</script>`;
+and never read a quote out of a DOM Range after wrapping or `normalize()`. Verify
+UI changes by driving a real browser, not by reading the diff.

@@ -18,7 +18,7 @@ owns user-facing behaviour and the copy-format sample; this file is constraints.
 **An agent writes a doc → you read it in the browser → you need to tell the
 agent what's wrong.** So the copy output *is the product*: the one part an
 agent ever sees; if the format is wrong nothing else matters. `build()` in
-`annotate.mjs` serialises it — `Feedback on <path> (N notes)`, numbered
+`annotate.js` serialises it — `Feedback on <path> (N notes)`, numbered
 `§ Section` blocks with a 3-space `> "quote"`, `General` last. Format changes
 belong there and nowhere else.
 
@@ -32,10 +32,11 @@ light; most reading happens there.
 
 A **small open-source project**, deliberately: the idea is the copy-paste loop
 above, not a markdown annotator. Bias toward **light** — no build step, no
-framework, no server, and **zero npm dependencies**: Node only reads the file,
-hashes it and inlines local images; the markdown → HTML step runs in the
-browser. The whole thing is four `.mjs` files that concatenate strings. An
-added dependency or build step is a scope change: justify it against that loop.
+framework, no server, and **zero third-party dependencies**: Python's standard
+library only reads the file, hashes it and inlines local images; the markdown →
+HTML step runs in the browser. The whole thing is `render.py` plus a handful of
+plain CSS/JS assets that are read and inlined. An added dependency or build step
+is a scope change: justify it against that loop.
 A runtime fetch is not a package dependency but is still a real download — name
 it in docs.
 
@@ -51,31 +52,33 @@ expiry alone could explain it.
 
 | File | Role |
 | --- | --- |
-| `render.mjs` | CLI entry. Reads + hashes the markdown, resolves the display path, inlines local images into a lookup map, emits the page whose boot script parses the markdown, opens the browser. |
-| `styles.mjs` | Exports `CSS` — document styling, light + dark via `prefers-color-scheme`. |
-| `annotate.mjs` | Exports `ANNOTATE_CSS` + `ANNOTATE_JS` — the client annotation layer. |
-| `tinyasr-client.mjs` | On-device dictation. Exports `boot`, `loadModel`, `wordsToText`, `listen`, `dictate`; `render.mjs` strips those keywords and sets `window.__notabeneDictate = dictate` — the page contract. |
+| `render.py` | CLI entry. Reads + hashes the markdown, resolves the display path, inlines local images into a lookup map, emits the page whose boot script parses the markdown, opens the browser. Python 3 stdlib only. |
+| `styles.css` | Document styling, light + dark via `prefers-color-scheme`. |
+| `annotate.css` | Client annotation layer styling. |
+| `annotate.js` | Client annotation layer — a plain classic-script IIFE inlined verbatim into the page. |
+| `pageBoot.js` | Page-side parser boot: defines `window.__notabenePageBoot(md, images)`, parses the markdown with marked + highlight.js from the CDN, falls back to `<pre class="notabene-raw">` on failure. |
+| `tinyasr-client.js` | On-device dictation — a classic script (no `export`/`import`) ending with `window.__notabeneDictate = dictate;`, the page contract. |
 
-`annotate.mjs` holds two editing regimes: `ANNOTATE_CSS` is a **template
-literal** (escape backticks and `${`), `ANNOTATE_JS` a **real function**
-stringified on export (`"(" + client.toString() + ")();"`). The client code must
-never contain a literal `</script>` and cannot close over module scope.
+The browser assets are plain files, not modules: `render.py` reads
+`styles.css`, `annotate.css`, `annotate.js`, `pageBoot.js` and
+`tinyasr-client.js` and inlines them into the page as text. None may contain a
+literal `</script>` (or `<!--`), and none can close over module scope;
+`annotate.js` is already an IIFE, and `tinyasr-client.js` is already a classic
+script with no ESM keywords.
 
-`ln -s "$PWD/render.mjs" ~/.local/bin/md` is the README's checkout install, and
-makes edits live with no install step — it is the whole install: `package.json`
-has no `dependencies`, so a bare clone runs `node render.mjs` with nothing to
-fetch from npm (there is no lockfile either — do not add one back to carry
-parser deps, they live at the CDN URLs above). `package.json` declares `bin`
-entries (`md`, `notabene`), but **notabene is not published to npm** — the
-install is a clone plus a symlink. The `@dahbiahmed/mdopen` package on npm is
-upstream 0.3.0 without dictation; do not point anyone at it. Keep `render.mjs`
-executable (it has a shebang); the symlink path breaks without it.
+`ln -s "$PWD/render.py" ~/.local/bin/md` is the README's checkout install, and
+makes edits live with no install step — it is the whole install, because the CLI
+uses only the Python 3 standard library and there is nothing to fetch from npm
+or pip (parser deps live at the CDN URLs above). notabene is not published to
+any registry; the `@dahbiahmed/mdopen` package on npm is upstream 0.3.0 without
+dictation — do not point anyone at it. Keep `render.py` executable (it has a
+shebang); the symlink path breaks without it.
 
 ## Markdown parsing is in the page, from a CDN
 
-The CLI has **no npm dependencies**. Node reads the file, hashes it, resolves
-`displayPath`, and inlines local images into a lookup map; the markdown → HTML
-step runs in the browser, so the page itself fetches its parser:
+The CLI has **no third-party dependencies**. Python reads the file, hashes it,
+resolves `displayPath`, and inlines local images into a lookup map; the
+markdown → HTML step runs in the browser, so the page itself fetches its parser:
 
 | Script (blocking `<script src>`, pinned) | Global |
 | --- | --- |
@@ -90,17 +93,18 @@ step runs in the browser, so the page itself fetches its parser:
 library packaged for the browser. Do not switch back to `highlight.js/lib/…`.
 
 **The four tags are blocking and come before the boot script.** No `async`, no
-`defer`: the boot script (`pageBoot`, stringified into the page) runs straight
-after them and calls `marked`, so order is guaranteed by parsing order, not by a
-promise. `ANNOTATE_JS` comes after the boot script in document order and
+`defer`: `pageBoot.js` is inlined as a plain script right after them and defines
+`window.__notabenePageBoot`, then a second inline script calls it with the
+markdown and image map; so order is guaranteed by parsing order, not by a
+promise. `annotate.js` comes after the boot script in document order and
 snapshots the article's text, so the article must already be populated when it
 runs — that is what makes the character-offset anchors work.
 
-The exact parser config is the one Node used to run: `gfmHeadingId()` +
+The exact parser config is: `gfmHeadingId()` +
 `markedHighlight({emptyLangClass:"hljs", langPrefix:"hljs language-",
 highlight})` + `setOptions({gfm:true, breaks:false})` + the image renderer
-producing `<img src alt title>`. If you change it, change it in `pageBoot` and
-keep the config equivalent.
+producing `<img src alt title>`. If you change it, change it in `pageBoot.js`
+and keep the config equivalent.
 
 **Offline is a designed state, not a bug.** If any CDN script failed to load the
 boot script must not throw: it catches, clears the article and puts the raw
@@ -110,22 +114,24 @@ annotation layer still mounts on it (its walking skips nothing special — the
 leave it: the alternative is a dead page and an uncaught error. Never rethrow
 there.
 
-**The boot script is stringified, like `ANNOTATE_JS`** (`"(" + pageBoot +
-")(…)";`), so it must never contain a literal `</script>` and cannot close over
-module scope. The markdown source and the image map are serialised as JS
-literals with `<` rewritten to `\u003c` (`JSON.stringify(x).replace(/</g,
-"\\u003c")`) — not inside a `<script type="text/markdown">` block, which a
-`</script>` in the source would break. Same escaping for the file path.
+**The boot script is a plain asset plus a generated call.** `pageBoot.js` is
+inlined verbatim and defines `window.__notabenePageBoot`; `render.py` then emits
+`window.__notabenePageBoot(mdJs, imgJs);`. Like every inlined asset it must
+never contain a literal `</script>` and cannot close over module scope. The
+markdown source and the image map are serialised as JSON literals with `<`
+rewritten to `\u003c` (`json.dumps(x).replace("<", "\\u003c")`) — not inside a
+`<script type="text/markdown">` block, which a `</script>` in the source would
+break. Same escaping for the file path.
 
 **The image map is keyed by the href as marked reports it, not as the markdown
-spells it.** Node scans the source (inline `![alt](href)` and `[id]: href`
+spells it.** Python scans the source (inline `![alt](href)` and `[id]: href`
 definitions, skipping fenced/code spans so a code sample never triggers a
 spurious stderr warning), inlines each local file to a `data:` URI, and passes
 a `{href: dataUri}` map. The page's renderer looks the href up; a miss is
 dropped through unchanged — which is exactly the mirror of "remote/data:/missing
-paths pass through" (missing and >20 MB get a stderr note from Node). marked
+paths pass through" (missing and >20 MB get a stderr note from Python). marked
 normalises hrefs (strips `<…>`, unescapes `\`-escapes) before handing them to
-the renderer, so the Node scan does `normHref` the same way; a key mismatch
+the renderer, so the Python scan does `normHref` the same way; a key mismatch
 fails silently as a pass-through, not an error.
 
 **`--no-annotate` keeps the CDN + boot** — it only drops the annotation layer.
@@ -135,7 +141,7 @@ layer injected.
 ## Design decisions
 
 **Notes persist, keyed by a hash of the markdown source, not the file path.**
-`render.mjs` stamps `data-md-hash` on `<body>` and the client stores notes in
+`render.py` stamps `data-md-hash` on `<body>` and the client stores notes in
 `localStorage` under it, so restore only runs against a byte-identical
 document — edit the doc and the notes are stale by definition. The first
 version had **no persistence** and that was wrong: leaving a doc open for hours
@@ -147,7 +153,7 @@ drop the UI, not the restore path.
 relative to the `md` invocation's cwd, absolute when the file is outside it.
 Local images become `data:` URIs at render time because the page lands in a temp
 dir where relative paths would dangle; remote URLs pass through. The markdown
-source is not touched: Node scans it for image hrefs (inline `![…](href)` plus
+source is not touched: Python scans it for image hrefs (inline `![…](href)` plus
 `[id]: href` definitions) and hands the page a lookup map, and the page's
 renderer swaps a mapped href for its data: URI, passing everything else through.
 A map miss is not an error — it is the pass-through case (remote, already-data:,
@@ -159,7 +165,7 @@ page declares none, a `<base>` for relative assets (the client compensates on
 `</body>` — nothing else about the page can change.
 
 **The annotation UI owns its palette.** `ANNOTATE_CSS` uses only `--anno-*`
-variables in its own `:root`, mirroring styles.mjs (update both when theming),
+variables in its own `:root`, mirroring styles.css (update both when theming),
 so the layer drops into arbitrary host HTML without inheriting its colours or
 clobbering its CSS variables.
 
@@ -294,19 +300,20 @@ re-triggers the permission path mid-note (measured: 2 calls for 2 utterances
 instead of 1), and stopping the tracks forces a fresh prompt on the next press;
 only a track that has *ended* is re-acquired.
 
-**`tinyasr-client.mjs` is ESM in the repo and a classic script in the page.**
-`render.mjs` strips `export` for two patterns only: `export function`/`export
-async function`, and `export const dictate`. A new `export const x = …` (or
-`export let`/`class`) leaves `export` in the inlined script — a SyntaxError
-that kills the whole dictation client at runtime, with no build step to catch
-it. Extend the strip if a new module-level export is needed.
+**The browser assets are plain classic scripts, never ES modules.**
+`annotate.js`, `pageBoot.js` and `tinyasr-client.js` are inlined verbatim into
+`<script>` tags, so an `export` or `import` is a SyntaxError that kills that
+asset at runtime with no build step to catch it. Keep `tinyasr-client.js` ending
+with `window.__notabeneDictate = dictate;` — that is the page contract the
+composer looks for. Never write a literal `</script>` in any asset.
 
-**A missing `tinyasr-client.mjs` makes dictation vanish, not fail.**
-`render.mjs` reads it inside a `try`/`catch` returning `""`, so the page
-renders with no dictation at all; it warns on stderr now, and nothing else
-notices — so `package.json#files` must keep listing the module. The tinyasr CDN
-is likewise a soft dependency: CORS `*`, no SLA, and a moved host or renamed
-model surfaces only as "Dictation failed" at the press.
+**A missing `tinyasr-client.js` makes dictation vanish, not fail.** `render.py`
+reads it with a `try`/`except OSError` returning `""` (and warns on stderr), so
+the page renders with no dictation at all; nothing else notices. The core assets
+(`styles.css`, `annotate.css`, `annotate.js`, `pageBoot.js`) are required —
+`render.py` exits 1 if one is missing. The tinyasr CDN is likewise a soft
+dependency: CORS `*`, no SLA, and a moved host or renamed model surfaces only as
+"Dictation failed" at the press.
 
 ## Testing
 
@@ -316,7 +323,7 @@ Playwright **blocks `file://`**, so serve the render over http (also what
 `getUserMedia` needs):
 
 ```sh
-node render.mjs README.md --no-open --out demo.html
+python3 render.py README.md --no-open --out demo.html
 python3 -m http.server 8731     # then drive http://localhost:8731/demo.html
 ```
 
