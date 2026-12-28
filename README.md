@@ -34,8 +34,10 @@ md architecture.md
 - <kbd>⌘↵</kbd> saves, <kbd>Esc</kbd> cancels.
 - Notes collect in a side panel, sorted into document order. Hover a card to
   edit (✎) or delete (×) it.
-- **Dictate** instead of typing: the microphone button transcribes on this
-  device (tinyasr as WebAssembly), so audio never leaves the machine. It is the
+- **Dictate** instead of typing: dictation starts as soon as the note box
+  opens, and transcribes on this device (tinyasr as WebAssembly), so audio
+  never leaves the machine. Click into the box, start typing, or press Stop to
+  end it. It is the
   one thing fetched at runtime — about 33 MB from a CDN, on every page you open
   — and it needs a secure context (`file://` and `http://localhost` both
   qualify). English by default; no flag for it.

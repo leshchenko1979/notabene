@@ -114,6 +114,14 @@ Defaults: model `en-ru-uk.tzf`, overridable with
 `window.MDOPEN_DICTATE = {model, langs}`; the UI calls `D.listen(null, …)`, so
 the language is the client's `"en"` default — no CLI flag for either.
 
+**It starts with the box and stops when you take over.** Opening the composer
+presses Dictate itself (`micBtn.click()` on creation), so the note is spoken
+straight away and the permission prompt — once per page — is the only gate.
+Clicking into the textarea, typing, or the Stop button ends the utterance.
+A takeover keeps the box as the user left it: the late final transcript is
+discarded rather than written over a pre-snapshot that no longer matches, so
+typed correction text cannot be clobbered.
+
 **It transcribes live.** An AudioWorklet resamples the device-rate mic to 16
 kHz (3-tap average then linear interpolation) and posts 640-sample (40 ms)
 pieces; the main thread pushes each into an open tinyasr **session**. `partial`

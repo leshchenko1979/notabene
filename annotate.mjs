@@ -918,7 +918,9 @@ function client() {
     const dlText = el.querySelector("[data-dl-text]");
     const dlFill = el.querySelector("[data-dl-fill]");
     const dlTrack = el.querySelector(".anno-dl-track");
-    let dict = null; // the utterance in progress: { stop }
+    let dict = null; // the utterance in progress: { stop, cancelled }
+    let dictSlot = null; // where its text lands, captured when it opened
+    let dictLive = false; // still listening: a late chunk must not relabel Stop
 
     function dlShow(s) {
       if (!s || !s.text) return;
@@ -957,25 +959,60 @@ function client() {
       };
     }
 
+    // Ends the utterance in progress. Safe while the mic is still opening (no
+    // stop() to call yet — the flag ends it on arrival). Shared by the Stop
+    // button, a click in the textarea and typing: taking the box back by hand
+    // is the other way to finish a dictation.
+    // `takeover` = the user clicked or typed into the box: the text already
+    // there (and whatever they wrote) wins over a late final transcript, which
+    // would otherwise be written over a stale pre/post snapshot.
+    function dictStop(takeover) {
+      if (!dict) return;
+      const d = dict;
+      dict = null;
+      dictLive = false;
+      if (liveDict === d) liveDict = null; // closeComposer must not stop it twice
+      micStop.hidden = true;
+      micBtn.hidden = false;
+      if (!d.stop) { d.cancelled = true; micState("idle", "Dictate"); return; }
+      micState("busy", "Transcribing…");
+      d.stop().then(function (text) {
+        // A takeover keeps the box as the user left it: writing the final
+        // transcript back would clobber both the live text and anything typed
+        // since (dictSlot.show replays a pre/post snapshot taken before them).
+        if (!takeover) dictSlot.show(text);
+        else saveBtn.disabled = !ta.value.trim();
+        dlHide();
+        micState("idle", (text || ta.value.trim()) ? "Dictate" : "Heard nothing");
+        ta.focus();
+      }, function (err) {
+        dlHide();
+        micState("idle", "Failed");
+        flash("Dictation failed: " + (err && err.message ? err.message : err));
+      });
+    }
+
     micBtn.onclick = async function () {
       if (dict) return; // a second press while the mic is opening is a no-op
       const D = window.__mdopenDictate;
       if (!D || !D.listen) { micState("idle", "No dictation"); return; }
-      dict = { stop: null };
-      const slot = dictStart();
+      const d = { stop: null, cancelled: false };
+      dict = d;
+      dictSlot = dictStart();
+      dictLive = true;
       micState("armed", "Allow mic…");
       D.onState(dlShow);
-      let listening = true;
       let h;
       try {
         h = await D.listen(null, function (text) {
-          slot.show(text);
+          if (dictLive) dictSlot.show(text);
           // only while it is still listening: a late chunk must not relabel
           // the Stop press back to "Listening".
-          if (text && listening) micState("rec", "Listening");
+          if (text && dictLive) micState("rec", "Listening");
         });
       } catch (err) {
-        dict = null;
+        if (dict === d) dict = null;
+        dictLive = false;
         dlHide();
         const msg = String((err && err.message) || err);
         // Only a permission/device failure is the microphone's fault; a missing
@@ -989,39 +1026,37 @@ function client() {
         return;
       }
       // The composer can be closed while the mic is still opening (Esc, or a
-      // click outside): the utterance then has nowhere to write, so end it.
-      if (composer !== el) { dict = null; h.stop().catch(function () {}); return; }
-      dict = { stop: h.stop };
-      liveDict = dict;
+      // click outside), or the user can take the box back by hand: the
+      // utterance then has nowhere to write, so end it.
+      if (composer !== el || d.cancelled) {
+        dictLive = false;
+        dlHide();
+        micState("idle", "Dictate");
+        h.stop().catch(function () {});
+        return;
+      }
+      d.stop = h.stop;
+      liveDict = d;
       micState("rec", "Listening");
       micLabel.textContent = "Stop";
       micBtn.hidden = true;
       micStop.hidden = false;
-      micStop.onclick = async function () {
-        if (!dict || !dict.stop) return;
-        const d = dict;
-        dict = null;
-        listening = false;
-        if (liveDict === d) liveDict = null;
-        micStop.hidden = true;
-        micBtn.hidden = false;
-        micState("busy", "Transcribing…");
-        try {
-          const text = await d.stop();
-          slot.show(text);
-          dlHide();
-          micState("idle", text ? "Dictate" : "Heard nothing");
-          ta.focus();
-        } catch (err) {
-          dlHide();
-          micState("idle", "Failed");
-          flash("Dictation failed: " + (err && err.message ? err.message : err));
-        }
-      };
     };
+    micStop.onclick = function () { dictStop(false); };
+    // Clicking into the box takes over from the mic: a note is often finished
+    // by hand, and a running dictation would overwrite what gets typed.
+    ta.addEventListener("click", function () { dictStop(true); });
     ta.addEventListener("keydown", function (e) {
-      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); }
+      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); return; }
+      // typing ends dictation for the same reason a click does
+      if ((e.key.length === 1 || e.key === "Backspace" || e.key === "Enter") && dict) dictStop(true);
     });
+
+    // Dictation starts on its own: the note is usually spoken straight away,
+    // so the box opens with the mic already listening (the permission prompt,
+    // once per page, is the only gate). Stop, a click in the box or typing
+    // ends it; so does closing the composer.
+    if (window.__mdopenDictate && window.__mdopenDictate.listen) micBtn.click();
   }
 
   // --- wiring --------------------------------------------------------------
