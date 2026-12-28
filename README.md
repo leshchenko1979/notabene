@@ -2,7 +2,8 @@
 
 Render a Markdown file to a **self-contained, styled HTML page**, open it in
 the browser, and **annotate it** — then **copy the annotations back out as
-markdown** you can paste straight into a coding agent.
+markdown** you can paste straight into a coding agent. The page goes out as one
+file; the one thing it downloads for itself is the voice model.
 
 Built for the loop where **an agent writes a doc, you read it, and you need to
 tell it what's wrong** — without tedious back-and-forth in a terminal.
@@ -16,7 +17,8 @@ md architecture.md
 ## Why this one
 
 - **One self-contained HTML file.** No server, no build step, no browser
-  extension. CSS, JS, and images are all inlined into the page.
+  extension. CSS, JS, and images are all inlined into the page. The one
+  exception is dictation, which fetches its speech model from a CDN on demand.
 - **Works in any browser** — including the ones embedded in terminals like
   cmux, or an IDE preview pane. It's just an HTML file; if something can
   render HTML, it works.
@@ -32,6 +34,11 @@ md architecture.md
 - <kbd>⌘↵</kbd> saves, <kbd>Esc</kbd> cancels.
 - Notes collect in a side panel, sorted into document order. Hover a card to
   edit (✎) or delete (×) it.
+- **Dictate** instead of typing: the microphone button transcribes on this
+  device (tinyasr as WebAssembly), so audio never leaves the machine. It is the
+  one thing fetched at runtime — about 33 MB from a CDN, on every page you open
+  — and it needs a secure context (`file://` and `http://localhost` both
+  qualify). English by default; no flag for it.
 - **Copy for Claude** puts the whole set on your clipboard:
 
 ```
@@ -82,9 +89,9 @@ Follows `prefers-color-scheme`.
 ## Images
 
 Local images referenced by the markdown are inlined into the HTML as `data:`
-URIs, so the page stays self-contained even though it lives in a temp dir.
-Remote (`http(s)`) images are left as-is. Missing files get a warning on
-stderr and keep their original path.
+URIs, so they render even though the page lives in a temp dir. Remote
+(`http(s)`) images are left as-is. Missing files get a warning on stderr and
+keep their original path.
 
 ## HTML files
 
@@ -117,9 +124,7 @@ md <file.md|file.html> [--no-open] [--no-annotate] [--out <path>]
 | `render.mjs` | CLI entry: markdown → HTML, injects CSS + JS, opens the browser |
 | `styles.mjs` | `CSS` — Notion-inspired document styling, light + dark |
 | `annotate.mjs` | `ANNOTATE_CSS` + `ANNOTATE_JS` — the client-side annotation layer |
-
-`annotate.mjs` writes its client code as a real function and stringifies it on
-export, which keeps it readable and free of template-literal escaping.
+| `tinyasr-client.mjs` | On-device dictation — the recognizer behind the Dictate button, inlined into the page |
 
 ## Install
 
