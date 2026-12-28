@@ -1,0 +1,589 @@
+"""Pure-Python tests for notabene's render.py CLI.
+
+No browser, no Playwright, no network: every test exercises stdlib helpers or
+calls render.main() against fixtures written into a temp directory.
+
+Run from the repo root:
+
+    python3 -m unittest discover -s tests -v
+"""
+
+from __future__ import annotations
+
+import base64
+import contextlib
+import hashlib
+import importlib.util
+import io
+import json
+import os
+import re
+import struct
+import sys
+import tempfile
+import unittest
+import zlib
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+RENDER_PATH = os.path.join(REPO_ROOT, "render.py")
+
+
+def _load_render():
+    """Import render.py by path (it is a script, not part of a package).
+
+    NOTABENE_ASSET_BASE is cleared while loading so the expected CDN base is
+    the documented default even if the caller's environment overrides it.
+    """
+    saved = os.environ.pop("NOTABENE_ASSET_BASE", None)
+    try:
+        spec = importlib.util.spec_from_file_location("notabene_render", RENDER_PATH)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        return module
+    finally:
+        if saved is not None:
+            os.environ["NOTABENE_ASSET_BASE"] = saved
+
+
+render = _load_render()
+
+# A statement from annotate.js that exists nowhere else (pageBoot.js starts
+# with `(function () {` too, so the skeleton line is not a usable marker).
+ANNOTATE_MARKER = "const notes = [];"
+
+DEFAULT_ASSET_BASE = "https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/"
+
+ASSET_NAMES = (
+    "styles.css",
+    "annotate.css",
+    "annotate.js",
+    "pageBoot.js",
+    "tinyasr-client.js",
+)
+
+
+def _png_chunk(kind: bytes, data: bytes) -> bytes:
+    return (
+        struct.pack(">I", len(data))
+        + kind
+        + data
+        + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    )
+
+
+def make_png() -> bytes:
+    """A real 1x1 RGBA PNG, assembled byte-wise so no binary fixture is needed."""
+    ihdr = struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0)
+    idat = zlib.compress(b"\x00\x00\x00\x00\x00")
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + _png_chunk(b"IHDR", ihdr)
+        + _png_chunk(b"IDAT", idat)
+        + _png_chunk(b"IEND", b"")
+    )
+
+
+@contextlib.contextmanager
+def captured():
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        yield out, err
+
+
+def run_main(argv):
+    """Call render.main(argv) with stdout/stderr captured."""
+    with captured() as (out, err):
+        rc = render.main(argv)
+    return rc, out.getvalue(), err.getvalue()
+
+
+class JsJsonTests(unittest.TestCase):
+    def test_string_escapes_lt_so_it_cannot_close_a_script_tag(self):
+        self.assertEqual(render._js_json("</script>"), '"\\u003c/script>"')
+        self.assertNotIn("<", render._js_json("</script>"))
+
+    def test_dict_escapes_lt(self):
+        out = render._js_json({"a": "</script>", "b": "<b>"})
+        self.assertEqual(out, '{"a":"\\u003c/script>","b":"\\u003cb>"}')
+        self.assertNotIn("<", out)
+
+    def test_nested_values_are_escaped_and_round_trip(self):
+        value = {"md": "<script>alert(1)</script>", "imgs": {"<x>.png": "data:x"}}
+        out = render._js_json(value)
+        self.assertNotIn("<", out)
+        self.assertEqual(json.loads(out), value)
+
+    def test_string_round_trips_through_json_loads(self):
+        value = 'a < b && "</script>" \u00e9'
+        out = render._js_json(value)
+        self.assertNotIn("<", out)
+        self.assertEqual(json.loads(out), value)
+        self.assertIn("\u00e9", out)  # ensure_ascii=False keeps unicode readable
+
+
+class NormHrefTests(unittest.TestCase):
+    def test_strips_surrounding_whitespace(self):
+        self.assertEqual(render.norm_href("  img.png \n"), "img.png")
+
+    def test_strips_angle_brackets(self):
+        self.assertEqual(render.norm_href("<my img.png>"), "my img.png")
+
+    def test_strips_backslash_escapes_of_markdown_punctuation(self):
+        self.assertEqual(render.norm_href(r"a\)b\(1\).png"), "a)b(1).png")
+        self.assertEqual(render.norm_href(r"<a\_b.png>"), "a_b.png")
+
+    def test_non_punctuation_backslash_is_left_alone(self):
+        # \\ before a letter is not a markdown escape.
+        self.assertEqual(render.norm_href(r"a\b.png"), "a\\b.png")
+
+    def test_none_and_empty(self):
+        self.assertEqual(render.norm_href(None), "")
+        self.assertEqual(render.norm_href(""), "")
+
+
+class MaskCodeTests(unittest.TestCase):
+    def test_preserves_length_and_line_structure(self):
+        md = "before\n\n```py\n![a](x.png)\nprint(1)\n```\n\nafter `![b](y.png)` end\n"
+        masked = render.mask_code(md)
+        self.assertEqual(len(masked), len(md))
+        self.assertEqual(masked.count("\n"), md.count("\n"))
+        for a, b in zip(md.split("\n"), masked.split("\n")):
+            self.assertEqual(len(a), len(b))
+
+    def test_blanks_fenced_block_body(self):
+        md = "before\n\n```py\n![a](x.png)\nprint(1)\n```\n\nafter\n"
+        masked = render.mask_code(md)
+        lines = masked.split("\n")
+        self.assertEqual(lines[0], "before")
+        # fence boundary lines stay intact, body lines become spaces
+        self.assertEqual(lines[2], "```py")
+        self.assertEqual(lines[3], " " * len("![a](x.png)"))
+        self.assertEqual(lines[4], " " * len("print(1)"))
+        # the closing fence is blanked too: three backticks read as a code span
+        self.assertEqual(lines[5].strip(), "")
+        self.assertEqual(lines[7], "after")
+        self.assertNotIn("x.png", masked)
+        self.assertNotIn("print", masked)
+
+    def test_blanks_tilde_fences_too(self):
+        md = "~~~\n![a](x.png)\n~~~\ndone ![b](real.png)\n"
+        masked = render.mask_code(md)
+        self.assertNotIn("x.png", masked)
+        self.assertIn("done ", masked)
+        self.assertIn("real.png", masked)
+
+    def test_unclosed_fence_blanks_to_end_of_document(self):
+        md = "keep\n\n```\n![a](x.png)\nmore text\n"
+        masked = render.mask_code(md)
+        self.assertIn("keep", masked)
+        self.assertNotIn("x.png", masked)
+        self.assertNotIn("more text", masked)
+
+    def test_blanks_inline_code_spans_and_keeps_surrounding_text(self):
+        md = "see `![a](x.png)` here\n"
+        masked = render.mask_code(md)
+        self.assertEqual(len(masked), len(md))
+        self.assertTrue(masked.startswith("see "))
+        self.assertTrue(masked.endswith(" here\n"))
+        self.assertNotIn("x.png", masked)
+        self.assertNotIn("`", masked)
+
+    def test_four_space_indent_is_not_a_fence(self):
+        md = "    ```\n    ![a](x.png)\n"
+        masked = render.mask_code(md)
+        self.assertIn("x.png", masked)
+
+
+class ScanImageHrefsTests(unittest.TestCase):
+    def scan(self, md):
+        return render.scan_image_hrefs(render.mask_code(md))
+
+    def hrefs(self, md):
+        return [href for href, _ in self.scan(md)]
+
+    def test_inline_image(self):
+        self.assertEqual(self.hrefs("![alt](img.png)\n"), ["img.png"])
+
+    def test_inline_image_with_title(self):
+        self.assertEqual(self.hrefs('![alt](img.png "a title")\n'), ["img.png"])
+
+    def test_inline_image_with_balanced_parens(self):
+        self.assertEqual(self.hrefs("![alt](pic(1).png)\n"), ["pic(1).png"])
+
+    def test_inline_image_with_escaped_paren(self):
+        self.assertEqual(self.hrefs(r"![alt](a\)b.png)" + "\n"), ["a)b.png"])
+
+    def test_angle_bracket_destination_with_space(self):
+        self.assertEqual(self.hrefs("![alt](<my img.png>)\n"), ["my img.png"])
+
+    def test_reference_definition_used_by_full_reference(self):
+        md = "[id]: img.png\n\n![alt][id]\n"
+        self.assertEqual(self.hrefs(md), ["img.png"])
+
+    def test_reference_definition_angle_brackets(self):
+        md = "[pic]: <my pic.png>\n\n![alt][pic]\n"
+        self.assertEqual(self.hrefs(md), ["my pic.png"])
+
+    def test_reference_definition_lookup_is_case_and_space_insensitive(self):
+        md = "[My  Id]: img.png\n\n![alt][my id]\n"
+        self.assertEqual(self.hrefs(md), ["img.png"])
+
+    def test_collapsed_reference(self):
+        md = "[logo]: logo.png\n\n![logo][]\n"
+        self.assertEqual(self.hrefs(md), ["logo.png"])
+
+    def test_shortcut_reference(self):
+        md = "[id]: img.png\n\n![id]\n"
+        self.assertEqual(self.hrefs(md), ["img.png"])
+
+    def test_undefined_reference_is_ignored(self):
+        self.assertEqual(self.hrefs("![missing]\n"), [])
+
+    def test_skips_fenced_code_block(self):
+        md = "![real](real.png)\n\n```md\n![fake](fake.png)\n```\n"
+        self.assertEqual(self.hrefs(md), ["real.png"])
+
+    def test_skips_inline_code_span(self):
+        md = "text `![fake](fake.png)` and ![real](real.png)\n"
+        self.assertEqual(self.hrefs(md), ["real.png"])
+
+    def test_indentation_sets_confident_flag(self):
+        found = self.scan("    ![a](ind.png)\n\n\t![b](tab.png)\n\n![c](top.png)\n")
+        self.assertEqual(
+            found, [("ind.png", False), ("tab.png", False), ("top.png", True)]
+        )
+
+
+class InlineSrcTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+        self.png = make_png()
+        self.png_path = os.path.join(self.dir, "shot.png")
+        with open(self.png_path, "wb") as fh:
+            fh.write(self.png)
+
+    def test_png_is_a_real_png(self):
+        self.assertTrue(self.png.startswith(b"\x89PNG\r\n\x1a\n"))
+        self.assertIn(b"IHDR", self.png)
+
+    def test_absolute_http_and_https_are_returned_unchanged(self):
+        for href in (
+            "http://example.com/a.png",
+            "https://example.com/a.png",
+            "HTTPS://EXAMPLE.COM/A.PNG?x=1",
+        ):
+            with self.subTest(href=href):
+                with captured() as (_, err):
+                    self.assertEqual(render.inline_src(href, self.dir), href)
+                self.assertEqual(err.getvalue(), "")
+
+    def test_protocol_relative_and_data_hrefs_are_unchanged(self):
+        for href in ("//cdn.example.com/a.png", "data:image/png;base64,AAAA"):
+            with self.subTest(href=href):
+                self.assertEqual(render.inline_src(href, self.dir), href)
+
+    def test_local_png_is_inlined_as_a_data_uri(self):
+        expected = "data:image/png;base64," + base64.b64encode(self.png).decode(
+            "ascii"
+        )
+        with captured() as (_, err):
+            got = render.inline_src("shot.png", self.dir)
+        self.assertEqual(got, expected)
+        self.assertEqual(err.getvalue(), "")
+        # the payload decodes back to the exact bytes on disk
+        self.assertEqual(base64.b64decode(got.split(",", 1)[1]), self.png)
+
+    def test_query_and_fragment_are_stripped_before_opening_the_file(self):
+        expected = "data:image/png;base64," + base64.b64encode(self.png).decode(
+            "ascii"
+        )
+        with captured() as (_, err):
+            self.assertEqual(render.inline_src("shot.png?v=2", self.dir), expected)
+            self.assertEqual(render.inline_src("shot.png#frag", self.dir), expected)
+        self.assertEqual(err.getvalue(), "")
+
+    def test_uppercase_extension_is_inlined(self):
+        upper = os.path.join(self.dir, "UPPER.PNG")
+        with open(upper, "wb") as fh:
+            fh.write(self.png)
+        with captured():
+            got = render.inline_src("UPPER.PNG", self.dir)
+        self.assertTrue(got.startswith("data:image/png;base64,"), got)
+
+    def test_missing_file_is_left_unchanged_with_a_stderr_note(self):
+        with captured() as (out, err):
+            got = render.inline_src("missing.png", self.dir)
+        self.assertEqual(got, "missing.png")
+        self.assertEqual(out.getvalue(), "")
+        self.assertIn("missing.png", err.getvalue())
+        self.assertIn("image not found", err.getvalue())
+
+    def test_missing_file_silent_when_warn_is_false(self):
+        with captured() as (_, err):
+            got = render.inline_src("missing.png", self.dir, warn=False)
+        self.assertEqual(got, "missing.png")
+        self.assertEqual(err.getvalue(), "")
+
+    def test_unknown_extension_is_left_unchanged_without_a_note(self):
+        with captured() as (_, err):
+            got = render.inline_src("doc.pdf", self.dir)
+        self.assertEqual(got, "doc.pdf")
+        self.assertEqual(err.getvalue(), "")
+
+
+class AssetResolutionTests(unittest.TestCase):
+    def test_script_dir_is_the_repo_root(self):
+        self.assertEqual(render.SCRIPT_DIR, os.path.realpath(REPO_ROOT))
+
+    def test_all_five_assets_exist_next_to_the_script(self):
+        for name in ASSET_NAMES:
+            path = os.path.join(render.SCRIPT_DIR, name)
+            with self.subTest(asset=name):
+                self.assertTrue(os.path.isfile(path), f"missing asset: {path}")
+                self.assertGreater(os.path.getsize(path), 0, f"empty asset: {path}")
+
+    def test_loaded_asset_constants_are_non_empty(self):
+        for name in ("CSS", "ANNOTATE_CSS", "ANNOTATE_JS", "PAGE_BOOT", "DICTATE_SRC"):
+            with self.subTest(constant=name):
+                self.assertTrue(getattr(render, name), f"{name} is empty")
+
+    def test_annotate_marker_comes_from_annotate_js(self):
+        self.assertIn(ANNOTATE_MARKER, render.ANNOTATE_JS)
+        for name in ("CSS", "ANNOTATE_CSS", "PAGE_BOOT", "DICTATE_SRC"):
+            with self.subTest(other=name):
+                self.assertNotIn(ANNOTATE_MARKER, getattr(render, name))
+
+    def test_default_asset_base(self):
+        self.assertEqual(render.ASSET_BASE, DEFAULT_ASSET_BASE)
+
+
+class MainMarkdownTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+        self.png = make_png()
+        with open(os.path.join(self.dir, "shot.png"), "wb") as fh:
+            fh.write(self.png)
+        self.md_path = os.path.join(self.dir, "note.md")
+        self.out_path = os.path.join(self.dir, "out.html")
+        self.write_md("# Title\n\n![shot](shot.png)\n")
+
+    def write_md(self, text):
+        with open(self.md_path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+
+    def render_md(self, *flags):
+        argv = [
+            "render.py",
+            self.md_path,
+            "--no-open",
+            "--out",
+            self.out_path,
+            *flags,
+        ]
+        rc, out, err = run_main(argv)
+        self.assertEqual(rc, 0, f"main() failed: {err}")
+        self.assertEqual(err, "")
+        with open(self.out_path, encoding="utf-8") as fh:
+            return fh.read(), out
+
+    def extract_hash(self, html):
+        m = re.search(r'data-md-hash="([0-9a-f]+)"', html)
+        self.assertIsNotNone(m, "no data-md-hash in rendered page")
+        return m.group(1)
+
+    def test_default_links_annotate_js_and_does_not_embed_it(self):
+        html, stdout = self.render_md()
+        self.assertIn(
+            f'<script src="{DEFAULT_ASSET_BASE}annotate.js"></script>',
+            html,
+        )
+        self.assertIn(f"{DEFAULT_ASSET_BASE}styles.css", html)
+        self.assertIn(f"{DEFAULT_ASSET_BASE}annotate.css", html)
+        self.assertNotIn(ANNOTATE_MARKER, html)
+        self.assertNotIn(render.ANNOTATE_JS, html)
+        self.assertEqual(stdout.strip(), self.out_path)
+
+    def test_default_page_still_inlines_the_local_image(self):
+        html, _ = self.render_md()
+        data_uri = "data:image/png;base64," + base64.b64encode(self.png).decode(
+            "ascii"
+        )
+        self.assertIn(data_uri, html)
+        self.assertIn("# Title", html)
+
+    def test_inline_js_css_embeds_the_assets_and_no_cdn_asset_links(self):
+        html, _ = self.render_md("--inline-js-css")
+        self.assertIn(ANNOTATE_MARKER, html)
+        self.assertIn(render.ANNOTATE_JS, html)
+        self.assertIn(render.ANNOTATE_CSS, html)
+        self.assertNotIn("jsdelivr.net/gh/", html)
+        # the CDN parser scripts (marked/hljs) are unrelated npm URLs and stay
+        self.assertIn("cdn.jsdelivr.net/npm/marked@", html)
+
+    def test_no_annotate_default_mode(self):
+        html, _ = self.render_md("--no-annotate")
+        self.assertNotIn("annotate.js", html)
+        self.assertNotIn("annotate.css", html)
+        self.assertNotIn(ANNOTATE_MARKER, html)
+        self.assertNotIn(render.ANNOTATE_JS, html)
+        self.assertNotIn(render.ANNOTATE_CSS, html)
+        self.assertIn(f"{DEFAULT_ASSET_BASE}styles.css", html)
+
+    def test_no_annotate_inline_mode(self):
+        html, _ = self.render_md("--no-annotate", "--inline-js-css")
+        self.assertNotIn("annotate.js", html)
+        self.assertNotIn("annotate.css", html)
+        self.assertNotIn(ANNOTATE_MARKER, html)
+        self.assertNotIn(render.ANNOTATE_JS, html)
+        self.assertNotIn(render.ANNOTATE_CSS, html)
+        self.assertIn(render.CSS, html)
+
+    def test_data_md_hash_changes_when_the_source_changes(self):
+        html_a, _ = self.render_md()
+        hash_a = self.extract_hash(html_a)
+        with open(self.md_path, "rb") as fh:
+            expected_a = hashlib.sha256(fh.read()).hexdigest()[:16]
+        self.assertEqual(hash_a, expected_a)
+
+        self.write_md("# Title\n\n![shot](shot.png)\n\nA new paragraph.\n")
+        html_b, _ = self.render_md()
+        hash_b = self.extract_hash(html_b)
+        self.assertNotEqual(hash_a, hash_b)
+        with open(self.md_path, "rb") as fh:
+            expected_b = hashlib.sha256(fh.read()).hexdigest()[:16]
+        self.assertEqual(hash_b, expected_b)
+
+        # same source rendered again reproduces the same hash
+        html_c, _ = self.render_md()
+        self.assertEqual(self.extract_hash(html_c), hash_b)
+
+
+class MainHtmlTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+        self.html_path = os.path.join(self.dir, "page.html")
+        self.out_path = os.path.join(self.dir, "out.html")
+        self.source = (
+            "<!doctype html>\n<html>\n<head><title>p</title></head>\n"
+            "<body><p>hello</p></body>\n</html>\n"
+        )
+        self.write_html(self.source)
+
+    def write_html(self, text, path=None):
+        with open(path or self.html_path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+
+    def render_html(self, *flags):
+        argv = [
+            "render.py",
+            self.html_path,
+            "--no-open",
+            "--out",
+            self.out_path,
+            *flags,
+        ]
+        rc, out, err = run_main(argv)
+        self.assertEqual(rc, 0, f"main() failed: {err}")
+        self.assertEqual(err, "")
+        with open(self.out_path, encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_default_injects_cdn_layer_before_body_close(self):
+        html = self.render_html()
+        tag = f'<script src="{DEFAULT_ASSET_BASE}annotate.js"></script>'
+        self.assertIn(tag, html)
+        self.assertIn(
+            f'<link rel="stylesheet" href="{DEFAULT_ASSET_BASE}annotate.css">', html
+        )
+        self.assertNotIn(ANNOTATE_MARKER, html)
+        self.assertNotIn(render.ANNOTATE_JS, html)
+        self.assertLess(html.rfind(tag), html.rfind("</body>"))
+        self.assertIn("<p>hello</p>", html)
+
+    def test_adds_charset_meta_and_base_when_missing(self):
+        html = self.render_html()
+        head = re.search(r"<head>(.*?)</head>", html, re.DOTALL)
+        self.assertIsNotNone(head)
+        head_inner = head.group(1)
+        self.assertIn('<meta charset="utf-8">', head_inner)
+        base = re.search(r'<base href="file://([^"]+)/">', head_inner)
+        self.assertIsNotNone(base, f"no base href in head: {head_inner!r}")
+        self.assertEqual(os.path.basename(base.group(1)), os.path.basename(self.dir))
+        # charset meta precedes the base tag
+        self.assertLess(
+            head_inner.index('<meta charset="utf-8">'), head_inner.index("<base ")
+        )
+
+    def test_dataset_hash_matches_source_bytes(self):
+        html = self.render_html()
+        expected = hashlib.sha256(self.source.encode("utf-8")).hexdigest()[:16]
+        self.assertIn(f'mdHash:"{expected}"', html)
+        self.assertIn("Object.assign(document.body.dataset", html)
+
+    def test_inline_js_css_embeds_the_layer(self):
+        html = self.render_html("--inline-js-css")
+        self.assertIn(render.ANNOTATE_JS, html)
+        self.assertIn(ANNOTATE_MARKER, html)
+        self.assertIn(render.ANNOTATE_CSS, html)
+        self.assertNotIn("jsdelivr.net/gh/", html)
+        injected = html.rfind(render.ANNOTATE_JS)
+        self.assertLess(injected, html.rfind("</body>"))
+
+    def test_no_annotate_default_mode_leaves_the_page_untouched(self):
+        html = self.render_html("--no-annotate")
+        self.assertEqual(html, self.source)
+        self.assertNotIn(ANNOTATE_MARKER, html)
+        self.assertNotIn("annotate.js", html)
+
+    def test_no_annotate_inline_mode_leaves_the_page_untouched(self):
+        html = self.render_html("--no-annotate", "--inline-js-css")
+        self.assertEqual(html, self.source)
+        self.assertNotIn(ANNOTATE_MARKER, html)
+        self.assertNotIn(render.ANNOTATE_JS, html)
+        self.assertNotIn("annotate.js", html)
+
+    def test_existing_charset_and_base_are_not_duplicated(self):
+        src = (
+            '<html><head><meta charset="utf-8">'
+            '<base href="https://example.com/docs/"></head>'
+            "<body><p>x</p></body></html>\n"
+        )
+        self.write_html(src)
+        html = self.render_html()
+        self.assertEqual(len(re.findall(r"<base\b", html)), 1)
+        self.assertEqual(len(re.findall(r"<meta[^>]+charset", html)), 1)
+        self.assertIn('<base href="https://example.com/docs/">', html)
+        self.assertIn(f"{DEFAULT_ASSET_BASE}annotate.js", html)
+
+    def test_page_without_body_close_tag_gets_the_layer_appended(self):
+        src = "<html><head><title>bare</title></head><body><p>bare</p>\n"
+        self.write_html(src)
+        html = self.render_html()
+        tag = f'<script src="{DEFAULT_ASSET_BASE}annotate.js"></script>'
+        self.assertIn(tag, html)
+        self.assertIn("<p>bare</p>", html)
+        self.assertTrue(html.rstrip().endswith("</script>"), html[-120:])
+        self.assertGreater(html.index(tag), html.index("<p>bare</p>"))
+
+    def test_missing_input_file_returns_error(self):
+        argv = [
+            "render.py",
+            os.path.join(self.dir, "nope.md"),
+            "--no-open",
+            "--out",
+            self.out_path,
+        ]
+        rc, _, err = run_main(argv)
+        self.assertEqual(rc, 1)
+        self.assertIn("cannot read", err)
+
+
+if __name__ == "__main__":
+    unittest.main()
