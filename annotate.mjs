@@ -62,9 +62,17 @@ mark.anno-pending { background: var(--anno-pending); box-shadow: inset 0 -2px 0 
 .anno-pill:hover { background: var(--anno-block-bg); }
 .anno-pill svg { width: 13px; height: 13px; opacity: .75; }
 .anno-pill .anno-kbd { color: var(--anno-faint); font-size: .9em; font-weight: 500; }
+/* Touch devices. The selection pill is revealed by selectionchange (see the
+   wiring below) and must be finger-sized; 16px in the textarea keeps mobile
+   browsers from zooming the page when the composer takes focus. */
+@media (pointer: coarse) {
+  .anno-pill { font-size: .9em; padding: .58em .95em; gap: 7px; }
+  .anno-panel { width: min(var(--anno-w), 100vw); }
+}
 /* Composer */
 .anno-composer {
   position: absolute; z-index: 46; width: 328px; padding: 12px;
+  max-width: calc(100vw - 24px);
   background: var(--anno-bg); border: 1px solid var(--anno-border-strong);
   border-radius: 12px; box-shadow: var(--anno-shadow);
   animation: anno-pop .16s var(--anno-ease);
@@ -255,6 +263,12 @@ body.anno-open .anno-fab { opacity: 0; transform: scale(.9) translateY(6px); poi
   font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI",
     "Helvetica Neue", Helvetica, Arial, sans-serif;
   color: var(--anno-fg);
+}
+/* Kept last so it beats the .88em textarea rule above (equal specificity ->
+   source order wins). 16px is what stops mobile browsers zooming the page
+   when the composer takes focus, which unscales the layout mid-typing. */
+@media (pointer: coarse) {
+  .anno-composer textarea { font-size: 16px; }
 }
 `;
 
@@ -788,7 +802,9 @@ function client() {
     hidePill();
     const el = document.createElement("button");
     el.className = "anno-pill";
-    el.innerHTML = BUBBLE + "<span>Comment</span><span class=\"anno-kbd\">" + mod + "K</span>";
+    const coarse = matchMedia("(pointer: coarse)").matches;
+    el.innerHTML = BUBBLE + "<span>Comment</span>" +
+      (coarse ? "" : "<span class=\"anno-kbd\">" + mod + "K</span>");
     const r = range.getBoundingClientRect();
     document.body.append(el);
     const w = el.offsetWidth;
@@ -817,17 +833,37 @@ function client() {
     return sel.getRangeAt(0);
   }
 
-  document.addEventListener("mouseup", function () {
-    setTimeout(function () {
+  // A finished mouse selection reports mouseup. A touch selection does not:
+  // the range is built by dragging native handles over several seconds, and
+  // Android fires touchend when the gesture STARTS (or not at all), so
+  // selectionchange is what actually says the range changed. Debounced so it
+  // does not fire while the handles are still moving; a collapsed range
+  // (a tap that clears the selection) hides the pill.
+  let pillTimer = null;
+  function checkSelection(delay) {
+    clearTimeout(pillTimer);
+    pillTimer = setTimeout(function () {
       if (composer) return;
       const r = liveRange();
       if (r) showPill(r);
       else hidePill();
-    }, 0);
+    }, delay || 0);
+  }
+
+  document.addEventListener("mouseup", function () { checkSelection(0); });
+  document.addEventListener("touchend", function () { checkSelection(120); });
+  document.addEventListener("selectionchange", function () {
+    const sel = getSelection();
+    // The textarea owns a range while it is focused — not a document selection.
+    if (sel.rangeCount && (inUI(sel.anchorNode) || inUI(sel.focusNode))) return;
+    checkSelection(250);
   });
   document.addEventListener("mousedown", function (e) {
     if (!pill || !pill.contains(e.target)) hidePill();
   });
+  // The pill is anchored to coordinates captured when it was shown; scrolling
+  // under it would leave it pointing at nothing.
+  window.addEventListener("scroll", hidePill, { passive: true, capture: true });
 
   // --- composer ------------------------------------------------------------
 

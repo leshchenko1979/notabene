@@ -107,12 +107,38 @@ the machine. Recognition is **single-threaded on purpose**: the threaded build
 needs `SharedArrayBuffer`, i.e. cross-origin isolation (COOP/COEP headers), and
 the only way to set those from a static file is a service worker —
 infrastructure this project refuses. Engine assets (WASM, VAD, optional
-paragraph hints; 2.8 MiB) and the model (31.9 MiB) come from
+paragraph hints; 2.8 MiB), the model (31.9 MiB) and the language-ID blob
+(`tinylid.bin.gz`, 3.9 MiB, fetched lazily after the engine boots) come from
 `https://dkaraush.github.io/tinyasr`, never vendored, the model again on every
-open (see Project intent). The engine runs in a Worker built from a Blob URL.
-Defaults: model `en-ru-uk.tzf`, overridable with
-`window.MDOPEN_DICTATE = {model, langs}`; the UI calls `D.listen(null, …)`, so
-the language is the client's `"en"` default — no CLI flag for either.
+open (see Project intent). The engine and tinylid each run in their own Worker
+built from a Blob URL.
+
+**The language is detected, not fixed.** `en-ru-uk.tzf` is the model and its
+three languages are the candidates; the UI calls `D.listen(null, …)` and the
+client starts in `"en"`. While an utterance runs the client keeps every 16 kHz
+chunk and asks **tinylid** (spoken-language ID, the same wasm as the
+recognizer, its own instance, its own model blob) at 1/2/5/10/20 s of
+**speech** (the demo's `LID_AT`; `speechOnly()` strips frames under the mic's
+noise floor so pauses never reach it). A verdict at or above that row's
+confidence that differs from the running language drops the session, opens a
+new one in the detected language and **replays the recording so far** with
+`reset: true`, so the live text is replaced, not appended. A language outside
+`LANGS` is not switched to (the model cannot decode it). At Stop, if no check
+already confirmed the language, tinylid sees the whole speech (0.5–30 s) — a
+sure answer switches, an unsure one only from `LID_MOVE` 0.4.
+Override: `window.MDOPEN_DICTATE = {lang: "ru"}` pins one (no detection),
+`{auto: false}` turns detection off; nothing else is needed and there is no CLI
+flag.
+
+**A switch costs a replay, and the wasm is slower than realtime.** Measured in
+Chromium on 40 ms chunks: 9.9 s of audio pushed into a new session took
+**12.3 s** of wasm (the whole-utterance replay on a 15 s Russian note), so
+after a mid-utterance switch the live line sits well behind the mic for the
+rest of the sentence and the corrected text arrives before the final answer.
+It happens **once per switch** — a language already confirmed only moves on a
+surer answer (`LID_SURE` 0.8), and the replay pushes only what was recorded, so
+there is no second full pass. The recognised words are identical either way;
+only the timing changes.
 
 **It starts with the box and stops when you take over.** Opening the composer
 presses Dictate itself (`micBtn.click()` on creation), so the note is spoken
@@ -129,7 +155,10 @@ events are the in-flight guess and drive the live line; the words settle at
 Stop, which flushes into the textarea at the caret through the same `save()`
 path as typed text. Speech before the model has downloaded is queued (40 ms
 chunks) and pushed once it is ready — the fetch starts on the press, in
-parallel with the permission prompt — with a MB/% progress bar in `[data-dl]`.
+parallel with the permission prompt — with a MB/% progress bar in `[data-dl]`. The
+tinylid blob is **not** part of that progress bar: it is fetched in the
+background after the engine boots and a first dictation never waits for it
+(until it lands the language stays the default and the checks keep retrying).
 
 **One MediaStream per page, not per press.** The stream (and AudioContext /
 worklet) is cached in the module and reused; `getUserMedia` is called once —
@@ -223,6 +252,16 @@ Always exercise a selection **spanning element boundaries** (starting inside
 `<code>`, ending inside `<strong>`) — single-text-node selections pass while the
 real cases fail. Then check the clipboard output, not just that the UI looks
 right.
+
+Touch needs its own pass: a **phone selection never fires `mouseup`**. Android
+turns the range with native handles whose motion arrives as `selectionchange`
+(and `touchend` when the gesture *starts*, or not at all), so the pill is
+revealed by a debounced `selectionchange` listener and touch hides the
+keyboard hint, sizes the pill for a finger and forces the textarea to 16px
+(under that, mobile browsers zoom the page on focus and unscale the layout
+mid-typing). Drive it with `has_touch=True, is_mobile=True` at 390x844 and
+select by setting a range programmatically — Playwright's mouse drag cannot
+reproduce handle dragging, so it only proves the desktop path.
 
 To screenshot dark mode, rewrite the media query rather than hand-copying
 tokens (the query is `prefers-color-scheme: dark`):
