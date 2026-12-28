@@ -54,22 +54,18 @@ beyond the four markdown/highlighting libs already in `package.json`. The whole
 thing is four `.mjs` files that concatenate strings. A change that adds
 infrastructure needs to earn it.
 
-Dictation is the one thing downloaded at runtime: `tinyasr-client.mjs` fetches
-~33.4 MB of model plus ~3 MB of WASM/VAD/hints from the tinyasr CDN and vendors none of it. A
-runtime fetch is not a package dependency, but it is a real download — name it in
-docs rather than letting the next reader discover it.
+Dictation is the one thing downloaded at runtime: `tinyasr-client.mjs` fetches a
+31.9 MiB model plus 2.8 MiB of WASM/VAD/hints from the tinyasr CDN and vendors
+none of it. A runtime fetch is not a package dependency, but it is a real
+download — name it in docs rather than letting the next reader discover it.
 
 **The model is not cached between opens.** Measured over two opens in one
-Chromium profile (CDP `Network.loadingFinished`, `encodedDataLength` per
-request): the model is fetched in full every time — open 1 paid 33,419,713 B,
-open 2 paid 33,419,492 B for `en-ru-uk.tzf.gz` while the WASM (304,485 B), VAD
-(1,938,141 B) and paragraph hints (715,480 B) were served from disk cache at 0
-wire bytes. Total wire: **36.38 MB** on the first open, **33.42 MB** on the next.
-The response headers say `content-length: 33400935` for the model (33.4 MB).
-The CDN serves `cache-control: max-age=600` and revalidates (`304`) on
-`If-None-Match`; the browser simply does not retain an entry that large. That is
-the scale's cost, not a bug in the client; keeping the model across opens would
-need the Cache Storage API, which is a different piece of machinery.
+Chromium profile (CDP `Network.loadingFinished`): open 1 paid 34.69 MiB on the
+wire, open 2 paid 31.87 MiB — `en-ru-uk.tzf.gz` re-fetched in full (33,419,492
+B) while WASM (304,485 B), VAD (1,938,141 B) and paragraph hints (715,480 B)
+came from disk cache at 0 wire bytes. **Why is unresolved**: the CDN serves
+`cache-control: max-age=600` and revalidates (`304`) on `If-None-Match`, so
+ten-minute expiry alone could explain a re-fetch.
 
 ## Layout
 
@@ -78,20 +74,20 @@ need the Cache Storage API, which is a different piece of machinery.
 | `render.mjs` | CLI entry. Markdown → HTML, injects CSS + JS, opens browser. |
 | `styles.mjs` | Exports `CSS` — document styling, light + dark via `prefers-color-scheme`. |
 | `annotate.mjs` | Exports `ANNOTATE_CSS` + `ANNOTATE_JS` — the client annotation layer. |
-| `tinyasr-client.mjs` | On-device dictation, live. tinyasr WASM + model fetched from the CDN at runtime (the model on every open). Exports `boot`/`loadModel`/`listen`/`wordsToText`; no build step, nothing vendored. |
+| `tinyasr-client.mjs` | On-device dictation. Exports `boot`, `loadModel`, `wordsToText`, `listen` and `dictate`; `render.mjs` strips those keywords and assigns `window.__mdopenDictate = dictate` — that is the page contract. |
 
-`annotate.mjs` writes its client code as a **real function**, then stringifies it
-on export (`"(" + client.toString() + ")();"`). This keeps it readable and free
-of template-literal escaping. Consequence: the client code must never contain a
-literal `</script>`, and it can't close over anything in module scope.
+`annotate.mjs` has two editing regimes in one file: `ANNOTATE_CSS` is a
+**template literal** (escape backticks and `${`), while `ANNOTATE_JS` is a
+**real function** stringified on export (`"(" + client.toString() + ")();"`).
+The client code must never contain a literal `</script>` and cannot close over
+module scope.
 
-`~/.local/bin/md` points **straight at this checkout** — edits are live, no
-install step. Moving or deleting this repo breaks `md` everywhere. `MDOPEN_DIR`
-overrides the location. `package.json` also declares `bin` entries (`md`,
-`mdopen`) so the package is installable via npm — **as `@dahbiahmed/mdopen`,
-never unscoped `mdopen`** (that name 404s; npm's similarity rules blocked it).
-Keep `render.mjs` executable (it has a shebang) or the symlink install path
-breaks.
+From a checkout, `ln -s "$PWD/render.mjs" ~/.local/bin/md` (what the README's
+install does) makes edits live with no install step. `package.json` also
+declares `bin` entries (`md`, `mdopen`) so the package is installable via npm —
+**as `@dahbiahmed/mdopen`, never unscoped `mdopen`** (that name 404s; npm's
+similarity rules blocked it). Keep `render.mjs` executable (it has a shebang)
+or the symlink install path breaks.
 
 ## Design decisions worth knowing
 
@@ -141,13 +137,16 @@ explicit, terminal act that ends the review pass and re-renders.
 **Dictation is on-device, and off the dependency list.** The composer's
 **Dictate** button runs tinyasr as WebAssembly in the page — audio never leaves
 the machine, and there is no server to run. Recognition is **single-threaded on
-purpose**: tinyasr's threaded build needs `SharedArrayBuffer`, which needs
-COOP/COEP headers and a service worker — exactly the infrastructure this
-project refuses. The WASM, VAD, optional paragraph hints and model (~3 MB of
-engine, 33.4 MB of model) are fetched from
-`https://dkaraush.github.io/tinyasr`, never vendored — and the model is fetched
-again on every open, since the browser will not hold a cache entry that large
-(see Project intent). The engine runs in a Worker built from a Blob URL.
+purpose**: the threaded build needs `SharedArrayBuffer`, i.e. cross-origin
+isolation (COOP/COEP headers), and the only way to set those from a static file
+is a service worker — the infrastructure this project refuses. Engine assets
+(WASM, VAD, optional paragraph hints; 2.8 MiB) and the model (31.9 MiB) come
+from `https://dkaraush.github.io/tinyasr`, never vendored, the model again on
+every open (see Project intent). The engine runs in a Worker built from a Blob URL.
+
+Shipped defaults: model `en-ru-uk.tzf`, overridable with
+`window.MDOPEN_DICTATE = {model, langs}`; the UI calls `D.listen(null, …)`, so
+the language is the client's `"en"` default. There is no CLI flag for either.
 
 **It transcribes live.** The microphone is read at the device's own rate by an
 AudioWorklet that resamples to 16 kHz (3-tap average then linear interpolation)
