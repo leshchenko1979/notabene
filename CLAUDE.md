@@ -2,13 +2,13 @@
 
 ## What this is
 
-A CLI (`md foo.md`) renders a Markdown file to a **single styled HTML file** in a temp dir, opens it
+A CLI (`nb foo.md`) renders a Markdown file to a **single styled HTML file** in a temp dir, opens it
 in the browser, and adds an annotation layer: select text, leave notes, copy the set back out as
 markdown to paste into a coding agent. `.html` files work too — opened **as-is** with only the layer
 injected. One file, not self-contained: the markdown is parsed **in the page** from four pinned CDN
 `<script>` tags, and dictation downloads its model.
 
-`md <file.md|file.html> [--no-open] [--no-annotate] [--out <path>]`. README owns user-facing
+`nb <file.md|file.html> [--no-open] [--no-annotate] [--out <path>]`. README owns user-facing
 behaviour and the copy-format sample; this file is constraints.
 
 ## Why it exists
@@ -54,7 +54,7 @@ copying `render.py` alone exits 1 before argument parsing. They are inlined as *
 contain a literal `</script>` (or `<!--`), none can close over module scope, none may be an ES
 module (see Landmines). The other four are required and `render.py` exits 1 without them.
 
-`ln -s "$PWD/render.py" ~/.local/bin/md` is the checkout install and makes edits live with no
+`ln -s "$PWD/render.py" ~/.local/bin/nb` is the checkout install and makes edits live with no
 install step; nothing is fetched from a package registry, notabene is not published to one, so do
 not point anyone at npm. Keep `render.py` executable (it has a shebang); the symlink path breaks
 without it.
@@ -116,7 +116,7 @@ silently gone. A simplification may drop the UI, not the restore path. The store
 older than 30 days and keeps the newest **40 documents** (`MAX_AGE`/`MAX_DOCS`, `annotate.js:26-27`,
 enforced `:340-350`).
 
-**The copy header's path is one the agent can act on.** `data-md-file` is relative to the `md`
+**The copy header's path is one the agent can act on.** `data-md-file` is relative to the `nb`
 invocation's cwd, absolute when the file is outside it — so images must be `data:` URIs: the page
 lands in a temp dir where relative paths would dangle.
 
@@ -233,7 +233,7 @@ engine's fault, `NotAllowed|Permission|denied|NotFound|…` the mic's), and a th
 is written on the final-callback error path (`:751`). Rename or restyle them in all three places.
 
 **A dangling `--out` silently falls back to a temp dir.** `--out` with nothing after it is ignored
-(`render.py:329-333`) and the render lands in `tempfile.mkdtemp(prefix="md-")` (`:441-444`) — the
+(`render.py:329-333`) and the render lands in `tempfile.mkdtemp(prefix="nb-")` (`:441-444`) — the
 path you asked for is not the one you were handed. Check the printed path.
 
 ## When you change notabene itself

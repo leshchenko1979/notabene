@@ -15,16 +15,15 @@ browser and pastes the notes back as plain markdown.
 ## Run it
 
 ```sh
-md <file.md> --no-open --out /tmp/annotate/<name>.html
+nb <file.md> --no-open --out /tmp/annotate/<name>.html
 ```
 
-If `md` is missing, install once — Python 3 stdlib, nothing to `pip` or `npm`
-(do **not** `npm i -g @dahbiahmed/mdopen`; that is a different, older upstream
-tool, not this):
+If `nb` is missing, install once — Python 3 stdlib, nothing to `pip` or `npm`
+(notabene is not published; do not install a similarly named package):
 
 ```sh
 git clone https://github.com/leshchenko1979/notabene && cd notabene
-ln -s "$PWD/render.py" ~/.local/bin/md
+ln -s "$PWD/render.py" ~/.local/bin/nb
 ```
 
 ## Hand it over
@@ -38,7 +37,7 @@ Reply with a markdown link to the absolute path the render wrote:
 Channels (Telegram, Discord, …) turn a link to a real local file into a
 document attachment. One line of prose after it.
 
-Run `md` from the cwd the human's editor is rooted at — the header of the
+Run `nb` from the cwd the human's editor is rooted at — the header of the
 pasted block names the file **relative to the cwd you ran it from**, and that
 path is how you know which file to edit.
 

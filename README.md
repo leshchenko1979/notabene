@@ -2,7 +2,7 @@
 
 ## What this is
 
-A CLI (`md foo.md`) renders a Markdown file to a **single styled HTML page**, opens it in the
+A CLI (`nb foo.md`) renders a Markdown file to a **single styled HTML page**, opens it in the
 browser, and lets you **annotate it** — then **copy the annotations back out as markdown** you can
 paste straight into a coding agent. The page goes out as one file; the markdown parser and syntax
 highlighter are fetched from a CDN, and dictation downloads its voice model and a 3.9 MB language-ID
@@ -12,7 +12,7 @@ Built for the loop where **an agent writes a doc, you read it, and you need to t
 wrong** — without back-and-forth in a terminal:
 
 ```sh
-md architecture.md
+nb architecture.md
 ```
 
 ![Annotating a document and copying the notes](docs/demo.gif)
@@ -45,7 +45,7 @@ versions from jsDelivr over HTTPS:
 | tinyasr model (~33 MB) + language-ID blob (~3.9 MB) | dictation only, fetched when the page opens |
 
 They are blocking `<script>` tags, so nothing renders until they land — after that the browser
-caches them like any other CDN asset. HTML files (`md page.html`) fetch nothing at all.
+caches them like any other CDN asset. HTML files (`nb page.html`) fetch nothing at all.
 
 ## Annotating
 
@@ -83,13 +83,13 @@ anywhere:
    > "42%" — in table row "Enterprise", column "Renewal rate"
 ```
 
-The header names the file by its path relative to where you ran `md`, so the agent knows exactly
+The header names the file by its path relative to where you ran `nb`, so the agent knows exactly
 which file to act on. The whole UI follows `prefers-color-scheme` — see `docs/annotated-dark.png`.
 
 ## Persistence
 
 Notes are saved to `localStorage`, keyed by a hash of the **markdown source** rather than the file
-path: reload, tab discard or browser restart brings notes back, re-running `md` on an unchanged file
+path: reload, tab discard or browser restart brings notes back, re-running `nb` on an unchanged file
 brings them back (the temp path is irrelevant), and an edited doc does **not**, because they're
 stale.
 
@@ -107,7 +107,7 @@ warning and keep their path.
 
 ## HTML files
 
-`md page.html` opens the page **as-is** with the annotation layer injected — same notes, same panel,
+`nb page.html` opens the page **as-is** with the annotation layer injected — same notes, same panel,
 same copy format. Useful when an agent hands you an HTML artifact instead of markdown.
 
 - The page's own styling is untouched, and the annotation UI carries its own palette
@@ -119,7 +119,7 @@ same copy format. Useful when an agent hands you an HTML artifact instead of mar
 ## Flags
 
 ```
-md <file.md|file.html> [--no-open] [--no-annotate] [--out <path>]
+nb <file.md|file.html> [--no-open] [--no-annotate] [--out <path>]
 ```
 
 - `--no-open` — print the generated path instead of opening a browser
@@ -145,22 +145,19 @@ arguments.
 
 ## Install
 
-Not published to any registry. The `@dahbiahmed/mdopen` package on npm is the upstream tool at
-0.3.0, which carries neither dictation nor the touch selection fix. Run from a checkout; a bare
-clone works as-is — Python 3 is the only requirement, no packages to install:
+Not published to any registry — there is nothing to install with `pip` or `npm`. An older
+package of the same tool exists on npm, but it carries neither dictation nor the touch selection
+fix. Run from a checkout; a bare clone works as-is — Python 3 is the only requirement:
 
 ```sh
 git clone https://github.com/leshchenko1979/notabene && cd notabene
-ln -s "$PWD/render.py" ~/.local/bin/md
+ln -s "$PWD/render.py" ~/.local/bin/nb
 ln -s "$PWD/render.py" ~/.local/bin/notabene
 ```
 
-Both names do the same thing; symlink the second one if you want `notabene` too. A bare clone opened
+Both names do the same thing; symlink the second if you prefer the full name. A bare clone opened
 offline shows the raw markdown in a `<pre>` instead of a rendered article — the designed fallback,
 and it still annotates fine.
-
-> **oh-my-zsh users:** it aliases `md` to `mkdir -p`, and the alias wins over the
-> command. Use `notabene`, or put `unalias md` in your `~/.zshrc`.
 
 ### As an agent skill
 
@@ -177,7 +174,7 @@ markdown, no harness-specific glue.
 ## A note on trust
 
 The rendered page executes any raw HTML the markdown contains — that's how markdown works. Fine for
-docs you or your agent wrote; think twice before running `md` on someone else's.
+docs you or your agent wrote; think twice before running `nb` on someone else's.
 
 ## Credits
 

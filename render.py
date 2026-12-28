@@ -5,7 +5,7 @@ The markdown is parsed in the page, from a CDN, so this CLI has no package
 dependencies: Python's standard library reads the file, hashes it and inlines
 local images. The browser assets are plain files next to this script.
 
-Usage: md <file.md|file.html> [--no-open] [--no-annotate] [--out <path>]
+Usage: nb <file.md|file.html> [--no-open] [--no-annotate] [--out <path>]
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ def _read_asset(name: str) -> str:
             return fh.read()
     except OSError as exc:
         code = errno.errorcode.get(exc.errno, exc.strerror or str(exc))
-        sys.stderr.write(f"md: cannot read asset {name}: {code}\n")
+        sys.stderr.write(f"nb: cannot read asset {name}: {code}\n")
         raise SystemExit(1)
 
 
@@ -44,7 +44,7 @@ def _read_asset_or_empty(name: str, label: str) -> str:
             return fh.read()
     except OSError as exc:
         code = errno.errorcode.get(exc.errno, exc.strerror or str(exc))
-        sys.stderr.write(f"md: {label} — cannot read {name} ({code})\n")
+        sys.stderr.write(f"nb: {label} — cannot read {name} ({code})\n")
         return ""
 
 
@@ -340,7 +340,7 @@ def main(argv: list[str]) -> int:
 
     if not file_arg:
         sys.stderr.write(
-            "usage: md <file.md|file.html> [--no-open] [--no-annotate] [--out <path>]\n"
+            "usage: nb <file.md|file.html> [--no-open] [--no-annotate] [--out <path>]\n"
         )
         return 1
 
@@ -351,7 +351,7 @@ def main(argv: list[str]) -> int:
         with open(resolved_file, "rb") as fh:
             raw = fh.read()
     except OSError as exc:
-        sys.stderr.write(f"md: cannot read {file_arg}: {_errno_code(exc)}\n")
+        sys.stderr.write(f"nb: cannot read {file_arg}: {_errno_code(exc)}\n")
         return 1
 
     src = raw.decode("utf-8", "replace")
@@ -439,7 +439,7 @@ def main(argv: list[str]) -> int:
             dest = out_path
         else:
             dest = os.path.join(
-                tempfile.mkdtemp(prefix="md-"),
+                tempfile.mkdtemp(prefix="nb-"),
                 f"{title or 'preview'}.html",
             )
         write = True
@@ -449,7 +449,7 @@ def main(argv: list[str]) -> int:
             with open(dest, "wb") as fh:
                 fh.write(html.encode("utf-8"))
         except OSError as exc:
-            sys.stderr.write(f"md: cannot write {dest}: {_errno_code(exc)}\n")
+            sys.stderr.write(f"nb: cannot write {dest}: {_errno_code(exc)}\n")
             return 1
 
     if no_open:
@@ -468,12 +468,12 @@ def main(argv: list[str]) -> int:
             proc = subprocess.Popen([opener] + open_args)
             rc = proc.wait()
         except OSError as exc:
-            sys.stderr.write(f"md: could not open browser: {exc}\n")
+            sys.stderr.write(f"nb: could not open browser: {exc}\n")
             print(dest)
             return 0
         if rc != 0:
             sys.stderr.write(
-                f"md: could not open browser: Command failed: {opener} {dest}\n"
+                f"nb: could not open browser: Command failed: {opener} {dest}\n"
             )
             print(dest)
     return 0
