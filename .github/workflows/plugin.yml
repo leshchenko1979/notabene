@@ -1,0 +1,35 @@
+# Validate the Claude Code plugin + marketplace manifests (.claude-plugin/) on
+# every push and PR. `claude plugin validate --strict` exits 0 on a clean
+# manifest and 1 on any error or warning, so a broken plugin.json or
+# marketplace.json fails the check before anyone tries `/plugin install`.
+#
+# Scoped to the manifests on purpose: the Python and JS suites have their own
+# commands in the README (`python3 -m unittest discover -s tests`,
+# `node --test 'tests/*.test.js'`) and are not run here.
+name: plugin
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The plugin's own skill runs on Python 3 (README: 3.7+); the validator
+      # below is Node, but pinning one Python version keeps the checkout's
+      # runtime unambiguous.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # Version pinned: --strict tightens with each release, and a silent
+      # validator upgrade would turn an unrelated PR red.
+      - run: npm install --no-save --no-package-lock --no-audit --no-fund @anthropic-ai/claude-code@2.1.358
+
+      - run: ./node_modules/.bin/claude plugin validate --strict .
