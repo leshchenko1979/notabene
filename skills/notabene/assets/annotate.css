@@ -117,7 +117,9 @@ mark.anno-pending { background: var(--anno-pending); box-shadow: inset 0 -2px 0 
 .anno-mic[data-state="rec"] .anno-mic-dot {
   background: #c23b2b; animation: anno-pulse 1.1s ease-in-out infinite;
 }
-.anno-mic[data-state="rec"] { color: #c23b2b; border-color: #c23b2b; }
+/* Recording: the label stays black like every other button and only the dot
+   carries the alarm — a whole red button read as an error state, not as "live". */
+.anno-mic[data-state="rec"] { color: var(--anno-fg); border-color: transparent; }
 @keyframes anno-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
 .anno-mic[disabled]:not([data-state="busy"]) { opacity: .45; cursor: default; }
 .anno-dl { margin-top: 8px; }

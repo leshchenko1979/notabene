@@ -75,7 +75,7 @@ def main():
             "() => /error rate/i.test((document.querySelector('.anno-composer textarea')||{}).value||'')",
             timeout=180000,
         )
-        page.click("[data-mic-stop]")
+        page.click("[data-mic]")  # the same button; it reads "Stop" while recording
         try:
             page.wait_for_function(
                 "() => { const m = document.querySelector('[data-mic-label]'); return m && m.textContent.trim() === 'Dictate'; }",

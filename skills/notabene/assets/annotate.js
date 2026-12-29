@@ -642,8 +642,7 @@
       '<span class="anno-mic-wrap">' +
       '<button class="anno-btn anno-mic" data-mic type="button" data-state="idle"' +
       ' title="Dictate this note (recognised on this device)">' +
-      '<span class="anno-mic-dot"></span><span data-mic-label>Dictate</span></button>' +
-      '<button class="anno-btn" data-mic-stop type="button" hidden>Stop</button></span>' +
+      '<span class="anno-mic-dot"></span><span data-mic-label>Dictate</span></button></span>' +
       '<button class="anno-btn anno-btn-primary" data-save disabled>Add note</button>' +
       '</div>' +
       '<div class="anno-hint">' + mod + "↵ to save · Esc to cancel</div>" +
@@ -680,7 +679,6 @@
     // Inserted at the caret rather than replacing the box: a note is often
     // typed, then corrected by voice, then typed again.
     const micBtn = el.querySelector("[data-mic]");
-    const micStop = el.querySelector("[data-mic-stop]");
     const micLabel = el.querySelector("[data-mic-label]");
     const dlBox = el.querySelector("[data-dl]");
     const dlText = el.querySelector("[data-dl-text]");
@@ -740,8 +738,6 @@
       dict = null;
       dictLive = false;
       if (liveDict === d) liveDict = null; // closeComposer must not stop it twice
-      micStop.hidden = true;
-      micBtn.hidden = false;
       if (!d.stop) { d.cancelled = true; micState("idle", "Dictate"); return; }
       micState("busy", "Transcribing…");
       d.stop().then(function (text) {
@@ -761,7 +757,13 @@
     }
 
     micBtn.onclick = async function () {
-      if (dict) return; // a second press while the mic is opening is a no-op
+      // One button for the whole life of an utterance: it reads "Dictate",
+      // then "Stop" while it is recording. A press while the mic is merely
+      // opening is still a no-op; a press once it is recording stops it.
+      if (dict) {
+        if (dict.stop) dictStop(false);
+        return;
+      }
       const D = window.__notabeneDictate;
       if (!D || !D.listen) { micState("idle", "No dictation"); return; }
       const d = { stop: null, cancelled: false };
@@ -776,7 +778,7 @@
           if (dictLive) dictSlot.show(text);
           // only while it is still listening: a late chunk must not relabel
           // the Stop press back to "Listening".
-          if (text && dictLive) micState("rec", "Listening");
+          if (text && dictLive) micState("rec", "Stop");
         });
       } catch (err) {
         if (dict === d) dict = null;
@@ -805,12 +807,8 @@
       }
       d.stop = h.stop;
       liveDict = d;
-      micState("rec", "Listening");
-      micLabel.textContent = "Stop";
-      micBtn.hidden = true;
-      micStop.hidden = false;
+      micState("rec", "Stop");
     };
-    micStop.onclick = function () { dictStop(false); };
     // Clicking into the box takes over from the mic: a note is often finished
     // by hand, and a running dictation would overwrite what gets typed.
     ta.addEventListener("click", function () { dictStop(true); });
