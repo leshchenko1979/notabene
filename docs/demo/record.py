@@ -61,16 +61,13 @@ def main():
         page.mouse.move((rects["x1"] + rects["x2"]) / 2, (rects["y1"] + rects["y2"]) / 2, steps=18)
         page.mouse.move(rects["x2"], rects["y2"], steps=18)
         page.mouse.up()
-        page.wait_for_selector(".anno-pill", timeout=5000)
-        time.sleep(0.9)
-
-        page.click(".anno-pill")
-        page.wait_for_selector(".anno-composer")
+        # the composer opens itself when the selection finishes; dictation
+        # starts with it, so no pill to click and no mic click to start
+        page.wait_for_selector(".anno-composer", timeout=10000)
         time.sleep(1.0)
 
-        # dictate: real click, real mic, real tinyasr. The fake capture
-        # device LOOPS note.wav, so stop the mic once the sentence lands.
-        page.click("[data-mic]")
+        # dictate: real mic, real tinyasr. The fake capture device LOOPS
+        # note.wav, so stop the mic once the sentence lands.
         page.wait_for_function(
             "() => /error rate/i.test((document.querySelector('.anno-composer textarea')||{}).value||'')",
             timeout=180000,
