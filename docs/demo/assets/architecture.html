@@ -4,15 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>architecture</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/skills/notabene/assets/styles.css">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/skills/notabene/assets/annotate.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@1.0.1/skills/notabene/assets/styles.css" integrity="sha384-+XT6WkD5GInMiBINdl1yVPIKmOKRA5sum6x0bIKU3MQE2BBrHvpjmG8n/E9yInDA" crossorigin="anonymous">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@1.0.1/skills/notabene/assets/annotate.css" integrity="sha384-TKCXqfaPSQSqo0StJPcZK30NY56DJnZBcA32KSUtabJL0wf4LuOLqxEVoeahPDVT" crossorigin="anonymous">
 </head>
-<body data-md-file="architecture.md" data-md-hash="62f2444e42a4dce5">
+<body data-md-file="assets/architecture.md" data-md-hash="62f2444e42a4dce5">
 <article class="markdown-body"></article>
-<script src="https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.13.0/highlight.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/marked-highlight@2.2.4/lib/index.umd.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/marked-gfm-heading-id@4.1.5/lib/index.umd.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js" integrity="sha384-948ahk4ZmxYVYOc+rxN1H2gM1EJ2Duhp7uHtZ4WSLkV4Vtx5MUqnV+l7u9B+jFv+" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.13.0/highlight.min.js" integrity="sha384-UMsiOjbmGv1ol2vjUtOTDPN71jmOgxg9XMx1COgalJlvYvOoWBCdSHphcif+1FuY" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked-highlight@2.2.4/lib/index.umd.js" integrity="sha384-BjBE0bY2PIGsLgdqaC1+iwO397c7jxwJdNszWabXYxrbMXBTS9QCPxXJElH8xOE/" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked-gfm-heading-id@4.1.5/lib/index.umd.js" integrity="sha384-AfBBApo8mdLz/88akCqlD8FBp9ckhcuqWvfy2E32yJ/5u9z858eGxW7sLxvEdOgR" crossorigin="anonymous"></script>
 <script>// Page-side parser boot. render.py emits this source in a script tag with the
 // window.__notabenePageBoot(md, images) call appended to it, md and images
 // inlined as JSON literals; the other assets are linked from jsDelivr, this
@@ -71,7 +71,7 @@
 })();
 
 window.__notabenePageBoot("# Sync service — architecture\n\nThe sync service keeps a document cache per tenant and replays queued\nmutations when a client reconnects.\n\n## API\n\n`POST /v1/sync` accepts a mutation batch and returns the committed cursor.\nClients retry with exponential backoff; a rejected batch returns the\nlast known cursor and the client re-reads before sending again.\n\n## Requests\n\n| Endpoint | Method | Limit |\n| --- | --- | --- |\n| `/v1/sync` | POST | 200 batches/min |\n| `/v1/sync/{cursor}` | GET | 600 req/min |\n| `/v1/blob` | PUT | 20 MB per object |\n\nThe sync endpoint returns 429 above 200 batches per minute and the client\nhonours `Retry-After`.\n\n## Error rate\n\n| Service | Error rate | p99 |\n| --- | --- | --- |\n| sync | 42% | 180 ms |\n| blob | 0.4% | 210 ms |\n\nA failed batch leaves the cursor uncommitted and is retried by the client.\n",{});</script>
-<script src="https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/skills/notabene/assets/tinyasr-client.js"></script>
-<script src="https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/skills/notabene/assets/annotate.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@1.0.1/skills/notabene/assets/tinyasr-client.js" integrity="sha384-EdCo2IlvJOfGmnX7pnGjccte/syJPXvGof+faWxN1Trur/4nk0N/a/jWPwCW+xNf" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@1.0.1/skills/notabene/assets/annotate.js" integrity="sha384-dnPdxkRVYgF3lDRgEUeIXRML5HCItLejDSTqEZ1APIJzHjYkj0gHpO1dKRkycy/N" crossorigin="anonymous"></script>
 </body>
 </html>
