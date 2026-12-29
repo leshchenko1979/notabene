@@ -12,7 +12,21 @@ One Python 3 file with nothing to install — no server, no extension, no build 
 **[Live demo](https://leshchenko1979.github.io/notabene/)** — the real annotation layer, nothing to
 install. Select text on that page, write or dictate a note, press **Copy for agent**.
 
-## Quickstart
+## Install
+
+### As a Claude Code plugin (one line)
+
+```
+/plugin install notabene --marketplace leshchenko1979/notabene
+```
+
+Claude Code 2.1.275+. The repo is its own marketplace, so that line is the whole
+install: no clone, nothing on `PATH`. The skill then calls the script out of the
+plugin directory through `${CLAUDE_PLUGIN_ROOT}`, so a plugin update is a plugin
+update rather than a second copy of the tool. Auto-update is opt-in on your side:
+`/plugin` → marketplaces → enable auto-update.
+
+### Any other agent, or by hand
 
 ```sh
 git clone https://github.com/leshchenko1979/notabene && cd notabene
@@ -27,7 +41,11 @@ since the script reads them from `../assets` relative to itself. On
 Windows symlinks are awkward: run `python skills/notabene/scripts/render.py README.md` from the
 checkout instead; the CLI picks the right browser launcher (`open` / `start` / `xdg-open`).
 
-Then:
+That clone is the install for every other agent — Codex, Cursor, OpenCrabs — and for a human who
+just wants the CLI. The skill file is `skills/notabene/SKILL.md`; drop it wherever your agent looks
+for skills, and point it at the checkout.
+
+### Then, either way
 
 1. **Select a sentence.** The note box opens by itself.
 2. **Type or dictate the note.** <kbd>⌘↵</kbd> saves it.

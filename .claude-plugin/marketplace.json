@@ -1,0 +1,21 @@
+{
+  "name": "notabene-tools",
+  "description": "Annotate the Markdown your agent writes: render a file to one HTML page, select text, dictate or type the note, paste the notes back as markdown.",
+  "owner": {
+    "name": "Alexey Leshchenko",
+    "url": "https://github.com/leshchenko1979"
+  },
+  "plugins": [
+    {
+      "name": "notabene",
+      "source": "./",
+      "displayName": "Notabene",
+      "description": "Render any Markdown file to one annotatable HTML page; the human selects text, dictates or types a note, and pastes the notes back as plain markdown for the agent.",
+      "category": "documentation",
+      "tags": ["markdown", "annotation", "review", "documentation", "dictation"],
+      "license": "MIT",
+      "homepage": "https://github.com/leshchenko1979/notabene",
+      "repository": "https://github.com/leshchenko1979/notabene"
+    }
+  ]
+}

@@ -22,13 +22,22 @@ browser and pastes the notes back as plain markdown.
 nb <file.md> --no-open --out /tmp/annotate/<name>.html
 ```
 
-If `nb` is missing, install once — Python 3 stdlib, nothing to `pip` or `npm`
-(notabene is not published; do not install a similarly named package):
+Installed as a plugin, the script lives inside the plugin and there is nothing to
+put on `PATH` — call it where it is:
+
+```sh
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/notabene/scripts/render.py" <file.md> --no-open --out /tmp/annotate/<name>.html
+```
+
+`nb` on `PATH` is the convenience for a manual clone. Install it once:
 
 ```sh
 git clone https://github.com/leshchenko1979/notabene && cd notabene
 ln -sf "$PWD/skills/notabene/scripts/render.py" ~/.local/bin/nb
 ```
+
+Python 3 stdlib only — nothing to `pip` or `npm`. notabene is not on PyPI: the
+`notabene` name there is an unrelated 2015 OpenStack library, so do not install it.
 
 ## Hand it over
 

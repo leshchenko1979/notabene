@@ -1,0 +1,24 @@
+{
+  "name": "notabene",
+  "displayName": "Notabene",
+  "version": "1.0.0",
+  "description": "Render any Markdown file to one annotatable HTML page; the human selects text, dictates or types a note, and pastes the notes back as plain markdown for the agent.",
+  "author": {
+    "name": "Alexey Leshchenko",
+    "url": "https://github.com/leshchenko1979"
+  },
+  "homepage": "https://github.com/leshchenko1979/notabene",
+  "repository": "https://github.com/leshchenko1979/notabene",
+  "license": "MIT",
+  "keywords": [
+    "markdown",
+    "annotation",
+    "review",
+    "documentation",
+    "dictation"
+  ],
+  "skills": [
+    "./skills/"
+  ],
+  "icon": "./.claude-plugin/icon.png"
+}
