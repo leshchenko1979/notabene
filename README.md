@@ -1,7 +1,13 @@
 # notabene
 
-Annotate a Markdown doc in your browser, get the notes back as agent-ready markdown. Python 3
-stdlib only — no server, no extension, no build step.
+Reviewing a doc your agent wrote is clumsy in chat: you point at a paragraph by describing it ("no,
+the third one, under the schema table") and then type the correction out. The browser review tools
+do not fix that — they need Node and a local server, which is no use when the agent lives in a
+messenger and can only hand you a link.
+
+notabene renders any Markdown file to one HTML page you annotate in place: select the sentence,
+dictate or type the note, press one button, and the notes come back as plain markdown for the agent.
+Python 3 stdlib only — no server, no extension, no build step.
 
 **[Live demo](https://leshchenko1979.github.io/notabene/)** — the real annotation layer, nothing to
 install. Select text on that page, write or dictate a note, press **Copy for agent**.
@@ -42,6 +48,9 @@ the CLI's Python side (asset modes, the image href scanner, the JSON escaping).
 
 ## Why this one
 
+- **No Node, no local server.** The review tools in this space want an npm server, a local daemon or
+  an editor extension. Here the page is one HTML file you reach by a link — no account, nothing to
+  run on the machine that receives it, which is what makes it usable from a messenger.
 - **Agent-agnostic.** The feedback is plain markdown on your clipboard — paste it into Claude Code,
   Codex, or whatever you drive your codebase with.
 - **On-device dictation.** Press **Dictate** (it starts by itself when the note box opens) and speak;
