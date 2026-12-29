@@ -336,8 +336,14 @@ def _file_url(path: str) -> str:
     return "file://" + encoded
 
 
+USAGE = "usage: nb <file.md|file.html> [--no-open] [--no-annotate] [--out <path>] [--inline-js-css]\n"
+
+
 def main(argv: list[str]) -> int:
     args = argv[1:]
+    if "-h" in args or "--help" in args:
+        sys.stdout.write(USAGE)
+        return 0
     no_open = "--no-open" in args
     no_annotate = "--no-annotate" in args
     inline_assets = "--inline-js-css" in args
@@ -354,9 +360,7 @@ def main(argv: list[str]) -> int:
             break
 
     if not file_arg:
-        sys.stderr.write(
-            "usage: nb <file.md|file.html> [--no-open] [--no-annotate] [--out <path>] [--inline-js-css]\n"
-        )
+        sys.stderr.write(USAGE)
         return 1
 
     is_html = bool(re.search(r"\.html?$", file_arg, re.IGNORECASE))

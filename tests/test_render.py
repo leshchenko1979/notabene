@@ -588,6 +588,19 @@ class MainHtmlTests(unittest.TestCase):
         self.assertTrue(html.rstrip().endswith("</script>"), html[-120:])
         self.assertGreater(html.index(tag), html.index("<p>bare</p>"))
 
+    def test_help_exits_zero_with_usage_on_stdout(self):
+        for flag in ("--help", "-h"):
+            rc, stdout, err = run_main(["render.py", flag])
+            self.assertEqual(rc, 0, f"{flag} must not look like a failure")
+            self.assertIn("usage: nb <file.md|file.html>", stdout)
+            self.assertEqual(err, "")
+
+    def test_no_file_argument_still_exits_one_on_stderr(self):
+        rc, stdout, err = run_main(["render.py"])
+        self.assertEqual(rc, 1)
+        self.assertEqual(stdout, "")
+        self.assertIn("usage: nb <file.md|file.html>", err)
+
     def test_out_followed_by_a_flag_does_not_swallow_the_flag(self):
         md = os.path.join(self.dir, "flag.md")
         with open(md, "w", encoding="utf-8") as fh:
