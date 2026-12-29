@@ -7,7 +7,7 @@ messenger and can only hand you a link.
 
 notabene renders any Markdown file to one HTML page you annotate in place: select the sentence,
 dictate or type the note, press one button, and the notes come back as plain markdown for the agent.
-One Python 3 file with nothing to install — no server, no extension, no build step.
+One Python 3 file with nothing to install — no extension, no build step.
 
 **[Live demo](https://leshchenko1979.github.io/notabene/)** — the real annotation layer, nothing to
 install. Select text on that page, write or dictate a note, press **Copy for agent**.
@@ -45,7 +45,7 @@ nb README.md
 ```
 
 That needs `~/.local/bin` on your `PATH` (stock macOS does not add it) and Python 3.7+ — nothing
-else. A bare clone works as-is; the five asset files in `skills/notabene/assets/` must stay there,
+else. The five asset files in `skills/notabene/assets/` must stay in place,
 since the script reads them from `../assets` relative to itself. On
 Windows symlinks are awkward: run `python skills/notabene/scripts/render.py README.md` from the
 checkout instead; the CLI picks the right browser launcher (`open` / `start` / `xdg-open`).
@@ -94,7 +94,9 @@ JS suite is how the page's own logic is tested, and it needs Node 20+.
 A bare clone works as-is, and there is nothing here to install with `pip` or `npm` — the `notabene`
 name on PyPI belongs to an unrelated 2015 OpenStack library, so it can never be this one. The
 symlinks above (`nb`, or `notabene` for the long name, both the same script) make the checkout's
-edits live with no install step. Keep `render.py` executable — it has a shebang, and the symlink
+edits live with no install step. That covers `render.py` **only**: the five assets are always
+fetched from the pinned CDN tag, so editing `annotate.js` in your checkout changes nothing in the
+browser — point `NOTABENE_ASSET_BASE` at your copy to serve those locally. Keep `render.py` executable — it has a shebang, and the symlink
 path breaks without it. `git clone --branch v1.0.1` is the tag everything is pinned to; a checkout
 ahead of it puts your local assets and the CDN's out of step, which is expected and harmless,
 because the page always links the tagged bytes.
@@ -133,7 +135,8 @@ other CDN asset:
 | `marked-highlight@2.2.4` | wires highlight.js into marked |
 | `marked-gfm-heading-id@4.1.5` | heading `id` slugs |
 
-**The tool's own four assets are fetched too, and pinned with SRI.** `styles.css`, `annotate.css`,
+**The tool's own four assets are fetched too, and pinned with SRI** — subresource integrity, a hash
+the browser checks before it runs the file. `styles.css`, `annotate.css`,
 `annotate.js` and `tinyasr-client.js` are linked from
 `https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@1.0.1/skills/notabene/assets/` — the release
 tag, not `@main` — and each `<link>` / `<script src>` carries an `integrity="sha384-…"` hash and
@@ -170,10 +173,12 @@ because the origin itself serves `max-age=600` — on its own headers the browse
 model ten minutes later. Clearing site data or switching browser profile re-downloads it. A page you
 never dictate on costs nothing this side.
 
-The four parser/highlighter tags are blocking, and all eight remote references are unconditional:
-the tool's own four assets are always linked from their CDN, never inlined. A rendered page
-therefore needs the network for its styling and its annotation layer, and without a connection it
-falls back to raw markdown in a `<pre>` — neither rendered nor annotatable.
+The four parser/highlighter tags are blocking. A rendered Markdown page carries **eight** remote
+references — four npm parser scripts and four of our own. `--no-annotate` leaves five; an injected
+`nb page.html` carries three, since there is no parser to fetch. The tool's own four are always
+linked from their CDN, never inlined, so a page needs the network for its styling and its annotation
+layer — without a connection it falls back to raw markdown in a `<pre>`, neither rendered nor
+annotatable.
 
 ## Annotating
 - **Select any text** → the note box opens by itself (on touch, once the selection stops changing).
@@ -190,7 +195,8 @@ falls back to raw markdown in a `<pre>` — neither rendered nor annotatable.
   end it. It needs a secure context (`file://` and `http://localhost` both qualify). The language is
   detected from the speech (en / ru / uk); switching mid-utterance costs a replay at ~1.2× realtime,
   so the live text lags the mic for the rest of that sentence.
-  `window.NOTABENE_DICTATE = {lang:"ru"}` pins one.
+  `window.NOTABENE_DICTATE = {lang:"ru"}` pins one. Every `window.NOTABENE_*` setting goes in the
+  page's console or a `<script>` you add before `annotate.js` — it is not a shell variable.
 - **The copy button** says *Copy for agent* and puts the whole set on your clipboard — the block at
   the top of this file. The header names the file by its path relative to where you ran `nb`
   (absolute if the file was outside it), so the agent knows exactly which file to act on. A note
@@ -219,7 +225,9 @@ than 30 days are pruned, and only the 40 most recent documents are kept.
 **Will I lose my notes?** In some browsers and embedded webviews, yes — Safari and the app webviews
 this tool targets (cmux, IDE preview panes) throw on `localStorage`. The layer probes once, falls
 back to in-memory notes for that page, and warns on `beforeunload` that a reload loses them. So the
-answer is "they survive a reload" in Chrome and Firefox, "they survive until you reload" there.
+answer is "they survive a reload" in Chrome — the one browser driven end to end here — and "they
+survive until you reload" in Safari and the embedded webviews. Firefox is **unverified**: assume the
+in-memory behaviour until someone tests it.
 Nothing is shared, synced or backed up: the notes live in this browser profile's storage for this
 origin, and only there.
 
@@ -236,7 +244,8 @@ Five failures worth recognising, because each is a design decision rather than a
 | --- | --- | --- |
 | The body is raw markdown inside a `<pre>` | The four parser tags never arrived — no network, or a CDN block. The annotation layer is a CDN request too, so with no connection the page is neither rendered nor annotatable. | Read it in the `<pre>` and annotate nothing, or restore the connection and reload. This is the designed fallback, not a bug. |
 | Nothing renders, and the console names a file and a digest | A pinned asset failed SRI: the bytes served for that tag are not the bytes the page was built from. | Usually a CDN edge serving mixed versions — reload. If it persists, `python3 skills/notabene/scripts/pin.py --check` names the drifted file. |
-| **Dictate** does nothing, or reports an insecure context | The page is on a plain `http://` origin that is not localhost — only there is the microphone refused. `file://` and `http://localhost` are both secure contexts. | Serve over localhost or open the file directly; `http://192.168.…` will not work. |
+| **Dictate** does nothing, or the console reports an insecure context | The page is on a plain `http://` origin that is not localhost — only there is the microphone refused. `file://` and `http://localhost` are both secure contexts. | Serve over localhost or open the file directly; `http://192.168.…` will not work. |
+| **Dictate** does nothing and there is **no** context warning | The browser is holding a **denied** mic permission for this origin — the button reads `Mic blocked` and the toast says `Microphone unavailable: …`. Or the ~37 MB model is still arriving: the bar under the composer shows the percentage and MB. | Padlock in the address bar → Microphone → Allow, then press **Dictate** again. On first use, wait for the bar to finish — it caches, so this happens once per browser profile. |
 | Notes are gone after a reload | The in-memory fallback above; the page warned on `beforeunload` before you left. | Nothing recovers them. Budget for it on Safari/webviews, where `localStorage` throws. |
 | An existing script now exits 2 on an unknown option | `--inline-js-css` was removed in 1.0.1 — there is no offline mode. | Drop the flag. Every asset comes from its CDN. |
 
@@ -318,7 +327,7 @@ is no second implementation to rot. It warns (does not fail) when the tag's jsDe
 ## Layout
 | File | What it is |
 | --- | --- |
-| `skills/notabene/scripts/render.py` | CLI entry: reads + hashes the markdown, inlines local images, emits the page whose boot script parses the markdown from the CDN (with SRI on all eight remote references), opens the browser |
+| `skills/notabene/scripts/render.py` | CLI entry: reads + hashes the markdown, inlines local images, emits the page whose boot script parses the markdown from the CDN (with SRI on every remote reference), opens the browser |
 | `skills/notabene/scripts/pin.py` | Prints or `--check`s the pinned hashes: sha384 SRI for the npm parser scripts, sha256+size for the dictation assets, and the sha384 table for the tool's own four as the tag serves them (`--write-sri` regenerates that table) |
 | `skills/notabene/assets/styles.css` | Notion-inspired document styling, light + dark |
 | `skills/notabene/assets/annotate.css` | Client-side annotation layer styling |
@@ -336,10 +345,12 @@ parses any arguments.
 The rendered page executes any raw HTML the markdown contains — that's how markdown works. Fine for
 docs you or your agent wrote; think twice before running `nb` on someone else's.
 
-The asset path is the other half and it is easy to miss: every page also executes eight remote
-scripts and stylesheets. All eight are pinned — the four npm parser scripts by version and SRI,
-the tool's own four by version `1.0.1` and an SRI table of the tagged bytes, and the dictation origin
-by sha256 inside the client (see *What the page downloads* above). `NOTABENE_ASSET_BASE` drops SRI
+The asset path is the other half and it is easy to miss: a rendered page executes **eight** remote
+scripts and stylesheets, four of them ours. The four npm parser scripts are pinned by version and
+SRI; the tool's own four by version `1.0.1` and an SRI table of the tagged bytes. The **five**
+dictation fetches behind `tinyasr-client.js` cannot carry SRI — `<script integrity>` does not cover
+`fetch()` — so the client hashes them by sha256 instead (see *What the page downloads* above).
+`NOTABENE_ASSET_BASE` drops SRI
 for the tool's own four when you point it somewhere else. Records of your notes are stored under
 the page's origin in `localStorage`, readable by anything else served from that origin.
 
