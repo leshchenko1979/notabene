@@ -119,10 +119,10 @@ needs the network unless you pass `--inline-js-css`.
 
 ![Annotate a document, then paste the notes into your agent](docs/demo.gif)
 
-*`/notabene architecture.md` in the terminal, the page it hands you, a dictated note on the one
-sentence that matters, then **Copy for agent** and the paste back into the agent. Real page, real
-microphone clip. The [mp4](docs/demo.mp4) is smaller, sharper and carries the audio; the gif above
-is silent.*
+*Three steps, captioned in the video: **1** ask the skill for the page, **2** select the sentence and
+dictate the note, **3** copy the result and paste it to the agent. The speech model downloads before
+dictation starts, and the transcript trails the voice the way it does live. Real page, real microphone
+clip. The [mp4](docs/demo.mp4) is smaller, sharper and carries the audio; the gif above is silent.*
 
 ## Persistence
 
