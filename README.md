@@ -7,7 +7,7 @@ messenger and can only hand you a link.
 
 notabene renders any Markdown file to one HTML page you annotate in place: select the sentence,
 dictate or type the note, press one button, and the notes come back as plain markdown for the agent.
-Python 3 stdlib only — no server, no extension, no build step.
+One Python 3 file with nothing to install — no server, no extension, no build step.
 
 **[Live demo](https://leshchenko1979.github.io/notabene/)** — the real annotation layer, nothing to
 install. Select text on that page, write or dictate a note, press **Copy for agent**.
@@ -27,8 +27,14 @@ since the script reads them from `../assets` relative to itself. On
 Windows symlinks are awkward: run `python skills/notabene/scripts/render.py README.md` from the
 checkout instead; the CLI picks the right browser launcher (`open` / `start` / `xdg-open`).
 
-Open a note on any selection, then press **Copy** in the side panel. **This is what your agent
-receives:**
+Then:
+
+1. **Select a sentence.** The note box opens by itself.
+2. **Type or dictate the note.** <kbd>⌘↵</kbd> saves it.
+3. **Press Copy for agent** in the side panel.
+4. **Paste it into your agent's prompt.** That block is the whole product.
+
+**This is what your agent receives:**
 
 ```
 Feedback on docs/architecture.md (2 notes)
@@ -95,7 +101,12 @@ page. Set `NOTABENE_ASSET_BASE` to a tag or commit sha — the full asset direct
 override replaces the base wholesale — to pin them; that is the mitigation, not a knob.
 `--inline-js-css` inlines all four instead, leaving only the parser tags.
 
-**Dictation is the expensive download, and it is not fetched at open.** The 33 MB model and the
+**Dictation comes from a second third-party origin.** The wasm, the silero VAD and the 33 MB
+weights are served from `https://dkaraush.github.io/tinyasr` (the upstream project's GitHub Pages),
+not from jsDelivr — so a page you dictate on talks to two third parties, not one. None of it is
+pinned by this repo and none of it carries an `integrity` hash.
+
+**It is also the expensive download, and it is not fetched at open.** The 33 MB model and the
 3.9 MB language-ID blob load only when dictation actually starts — on the composer's **Dictate**
 press, which the layer fires itself when a note box opens. Two things follow, and both are
 surprising: the page does **not** wait for 37 MB before first paint, and the model is **not cached
@@ -103,8 +114,10 @@ between opens** — measured 34.69 MiB then 31.87 MiB on the wire across two ope
 profile, the model re-fetched in full each time (the CDN serves `max-age=600`). WASM, VAD and the
 hints do come from disk cache. A page you never dictate on costs nothing this side.
 
-The four parser/highlighter tags are blocking; the eight remote files together mean a rendered page
-needs the network unless you pass `--inline-js-css`.
+The four parser/highlighter tags are blocking. `--inline-js-css` removes the other four, which is
+what makes a page work from `file://` with no network — but those parser tags stay remote, so
+without a connection a rendered page falls back to raw markdown in a `<pre>`. Annotatable, not
+rendered.
 
 ## Annotating
 
@@ -114,7 +127,10 @@ needs the network unless you pass `--inline-js-css`.
   *Comment* pill, which opens the box on click.
 - <kbd>⌘↵</kbd> saves, <kbd>Esc</kbd> cancels. Notes collect in a side panel in document order;
   hover a card to edit (✎) or delete (×) it.
-- **Dictate** instead of typing: dictation starts as soon as the note box opens, and transcribes on
+- **Dictate** instead of typing. Dictation starts as soon as the note box opens — which also starts
+  the ~37 MB model download and opens the microphone, on nothing but a selection. If you would
+  rather it waited for the button, set `window.NOTABENE_STT_AUTOSTART = false`; to keep the
+  *Comment* pill and open no box at all, `window.NOTABENE_AUTO_OPEN = false`. It transcribes on
   this device, so audio never leaves the machine. Click into the box, start typing, or press Stop to
   end it. It needs a secure context (`file://` and `http://localhost` both qualify). The language is
   detected from the speech (en / ru / uk); switching mid-utterance costs a replay at ~1.2× realtime,
@@ -146,10 +162,12 @@ document, so there's no fuzzy re-anchoring and no orphaned-note UI. Anchors are 
 into the document text, which stay valid however many highlights are already applied. Entries older
 than 30 days are pruned, and only the 40 most recent documents are kept.
 
-**Some browsers and embedded webviews throw on `localStorage`** (Safari, and the app webviews this
-tool is sold for — cmux, IDE preview panes). The layer probes once and degrades to in-memory notes
-for that page, warning on `beforeunload` that reloading loses them. Nothing is shared, synced or
-backed up: the notes live in this browser profile's storage for this origin, and only there.
+**Will I lose my notes?** In some browsers and embedded webviews, yes — Safari and the app webviews
+this tool targets (cmux, IDE preview panes) throw on `localStorage`. The layer probes once, falls
+back to in-memory notes for that page, and warns on `beforeunload` that a reload loses them. So the
+answer is "they survive a reload" in Chrome and Firefox, "they survive until you reload" there.
+Nothing is shared, synced or backed up: the notes live in this browser profile's storage for this
+origin, and only there.
 
 ## Flags
 
@@ -162,11 +180,11 @@ nb <file.md|file.html> [--no-open] [--no-annotate] [--out <path>] [--inline-js-c
   from the CDN; only the layer is dropped)
 - `--out <path>` — write to a specific path instead of a temp dir
 - `--inline-js-css` — inline `styles.css`, `annotate.css`, `annotate.js` and `tinyasr-client.js`
-  into the page instead of linking them from jsDelivr; the page then works offline and from
-  `file://`
+  into the page instead of linking them from jsDelivr. The page then works from `file://` and
+  renders offline, though the four parser tags above stay remote
 
-Running `nb` with no file (or `nb --help`) prints this usage line to stderr and exits 1 rather than
-0, so the first thing a newcomer sees looks like an error.
+`nb --help` prints that line and exits 0. Running `nb` with no file at all is a usage error and
+exits 1.
 
 ## What it does not do
 

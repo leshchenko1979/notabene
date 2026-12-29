@@ -891,7 +891,13 @@
     // so the box opens with the mic already listening (the permission prompt,
     // once per page, is the only gate). Stop, a click in the box or typing
     // ends it; so does closing the composer.
-    if (window.__notabeneDictate && window.__notabeneDictate.listen) micBtn.click();
+    //
+    // That also spends the model download and opens the microphone on nothing
+    // but a selection, which is not what every reader wants: set
+    // `window.NOTABENE_STT_AUTOSTART = false` (before this script runs) and the
+    // mic waits for the button instead. Auto-open is unaffected.
+    if (window.NOTABENE_STT_AUTOSTART !== false &&
+        window.__notabeneDictate && window.__notabeneDictate.listen) micBtn.click();
   }
 
   // --- wiring --------------------------------------------------------------
