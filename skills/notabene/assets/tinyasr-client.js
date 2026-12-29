@@ -42,7 +42,9 @@ const LANG0 = CFG.lang || "en";
 // language the next recording STARTS in. It is a hint, never a lock: auto-detect
 // still runs, so an utterance in the other language switches back on its own —
 // which is what makes alternating between languages work. Not written when the
-// pin is explicit (`CFG.lang`), and never written by the unsure fallback.
+// pin is explicit (`CFG.lang`). The unsure fallback DOES write it: for a
+// language the model under-scores that is the only path that ever settles, and
+// a wrong hint costs one replay, not a wrong transcript.
 const LANGKEY = "notabene.lang";
 function savedLang() {
   if (CFG.lang) return CFG.lang;
@@ -62,6 +64,25 @@ const LID_SURE = 0.8;
 // At Stop an unsure answer replaces the running language only from this
 // probability: upstream measured the top language right in 15-34% below it.
 const LID_MOVE = 0.4;
+// ...and a language the model never scores that high (Russian: 0.54-0.66 at
+// every window, measured) is taken when the SAME top language holds for this
+// many consecutive checkpoints, each at least LID_MOVE. One low spike is noise;
+// two in a row on the same language is not — every English clip measured for
+// this either stayed on English or changed its top language between checks.
+const LID_AGREE = 2;
+
+/** Fold one verdict into the "same top language twice" run.
+ *  Returns {run, move} — `run` is the new state to keep on L, `move` the
+ *  language to switch to (or null). Kept pure so the rule can be tested
+ *  without a worker, a microphone or a real tinylid. */
+function lidAgree(run, r, lang) {
+  if (r.sure) return { run: null, move: null };
+  const n = run && run.lang === r.lang ? run.n + 1 : 1;
+  if (!LANGS.includes(r.lang) || r.p < LID_MOVE) return { run: null, move: null };
+  const next = { lang: r.lang, n };
+  if (n < LID_AGREE || r.lang === lang) return { run: next, move: null };
+  return { run: next, move: r.lang };
+}
 
 // ---------------------------------------------------------------------------
 // The recognition worker. A plain string because it is instantiated from a Blob
@@ -425,7 +446,12 @@ function speechOnly(a) {
 async function verdict(x, sec, minP) {
   const sp = speechOnly(x);
   if (sp.length < sec * 16000) return undefined;
-  const r = await detect(sp.slice(0, sec * 16000));
+  return score(sp.slice(0, sec * 16000), minP);
+}
+
+// The same, on audio that is already speech-only (and already windowed).
+async function score(sp, minP) {
+  const r = await detect(sp);
   if (r) r.sure = r.p >= minP && r.lang !== "other";
   return r;
 }
@@ -636,7 +662,18 @@ async function listen(lang, onText) {
       if (r === undefined) { lidAt = n + 8000; return; }
       if (!r) return; // the model refused the audio: try again next time
       L.step++;
-      if (!r.sure) return;
+      if (!r.sure) {
+        // Russian never is, so a language that keeps coming top is also taken
+        // — see LID_AGREE. Anything else resets the run.
+        const d = lidAgree(L.lidRun, r, L.lang);
+        L.lidRun = d.run;
+        if (!d.move) return;
+        L.confirmed = true;
+        saveLang(d.move);
+        switchLang(d.move);
+        return;
+      }
+      L.lidRun = null;
       if (!LANGS.includes(r.lang)) return; // the model cannot decode it: stay put
       if (r.lang === L.lang) { L.confirmed = true; saveLang(r.lang); return; }
       if (L.confirmed && r.p < LID_SURE) return;
@@ -647,6 +684,7 @@ async function listen(lang, onText) {
   }
   function switchLang(l) {
     if (L.dead || !L.wk || l === L.lang) return;
+    L.lidRun = null;
     L.lang = l;
     L.switching = true;
     const chunks = L.rec.map((c) => c.slice());
@@ -656,10 +694,13 @@ async function listen(lang, onText) {
   // recording already confirmed the language.
   async function finalCheck() {
     if (!AUTO || L.confirmed || !L.rec.length || !lid || !lidLangs) return;
-    const x = joinRec();
-    const sec = speechOnly(x).length / 16000;
-    if (sec < 0.5 || sec > 30) return;
-    const r = await verdict(x, sec, 0.6);
+    // Only the last 30 s of speech: tinylid's window is finite, so a dictation
+    // longer than that scores its tail instead of giving up (upstream returns
+    // here, which leaves any long Russian utterance untranslated forever).
+    const sp = speechOnly(joinRec());
+    const sec = sp.length / 16000;
+    if (sec < 0.5) return;
+    const r = await score(sec > 30 ? sp.slice(sp.length - 30 * 16000) : sp, 0.6);
     if (!r) return;
     if (r.sure) {
       if (!LANGS.includes(r.lang) || r.lang === L.lang) { if (LANGS.includes(r.lang)) saveLang(r.lang); return; }
@@ -672,7 +713,7 @@ async function listen(lang, onText) {
     // is little more than a guess (LID_MOVE); then the recording stays in the
     // language it was recognized in.
     const t = r.top.find((t) => LANGS.includes(t.lang) && t.p >= LID_MOVE);
-    if (t && t.lang !== L.lang) { L.confirmed = true; switchLang(t.lang); }
+    if (t && t.lang !== L.lang) { L.confirmed = true; saveLang(t.lang); switchLang(t.lang); }
   }
 
   let begin = null;
@@ -729,6 +770,6 @@ const dictate = {
   onState: (fn) => { onState = fn; },
   // Internals the node tests drive directly (no DOM, no worker, no network):
   // the cache layer and the remembered language. Not used by the page.
-  __test: { CACHE, fromCache, toCache, ungz, savedLang, saveLang, LANG0 },
+  __test: { CACHE, fromCache, toCache, ungz, savedLang, saveLang, LANG0, lidAgree, LID_AGREE, LID_MOVE, LANGS },
 };
 window.__notabeneDictate = dictate;

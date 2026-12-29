@@ -144,3 +144,59 @@ test("cache exercises the real export shape the page uses", () => {
   assert.strictEqual(D.__test.CACHE, "nb-assets-v1", "the cache name is versioned");
   assert.strictEqual(D.__test.LANG0, "en", "the default language");
 });
+
+// ---- the "same top language twice" rule -----------------------------------
+// Russian is top-1 for tinylid but never scores above ~0.66, so the sure path
+// never fires for it. This rule is what lets it switch at all — and the danger
+// is the mirror image: flipping good English into Russian. Both directions are
+// tested, and the English one is the one that would be invisible in a demo.
+
+const { lidAgree, LID_AGREE, LID_MOVE } = load().D.__test;
+
+test("lidAgree: a sure verdict never needs the run", () => {
+  const d = lidAgree({ lang: "ru", n: 1 }, { lang: "ru", p: 0.9, sure: true }, "en");
+  assert.deepStrictEqual(d, { run: null, move: null });
+});
+
+test("lidAgree: one low spike is not enough", () => {
+  const d = lidAgree(null, { lang: "ru", p: 0.58, sure: false }, "en");
+  assert.strictEqual(d.move, null, "a single low-confidence ru verdict must not switch");
+  assert.deepStrictEqual(d.run, { lang: "ru", n: 1 });
+});
+
+test("lidAgree: the same language twice in a row switches", () => {
+  const d = lidAgree({ lang: "ru", n: 1 }, { lang: "ru", p: 0.66, sure: false }, "en");
+  assert.strictEqual(d.move, "ru", "two consecutive top-1 ru verdicts switch the language");
+  assert.strictEqual(d.run.n, 2);
+});
+
+test("lidAgree: agreement on the language already running changes nothing", () => {
+  const d = lidAgree({ lang: "en", n: 1 }, { lang: "en", p: 0.62, sure: false }, "en");
+  assert.strictEqual(d.move, null, "confirming the running language is not a switch");
+  assert.strictEqual(d.run.n, 2, "but it still counts toward the run");
+});
+
+test("lidAgree: alternating top languages never accumulate", () => {
+  let run = null;
+  for (const l of ["en", "ru", "en", "ru"]) {
+    const d = lidAgree(run, { lang: l, p: 0.6, sure: false }, "en");
+    assert.strictEqual(d.move, null, `no switch from an alternating ${l}`);
+    run = d.run;
+  }
+  assert.strictEqual(run.n, 1, "an alternating run never reaches the threshold");
+});
+
+test("lidAgree: below LID_MOVE resets the run", () => {
+  const d = lidAgree({ lang: "ru", n: 1 }, { lang: "ru", p: LID_MOVE - 0.01, sure: false }, "en");
+  assert.deepStrictEqual(d, { run: null, move: null });
+});
+
+test("lidAgree: a language outside the model's set never switches", () => {
+  const d = lidAgree({ lang: "de", n: 1 }, { lang: "de", p: 0.9, sure: false }, "en");
+  assert.strictEqual(d.move, null, "the model cannot decode it, so stay put");
+  assert.strictEqual(d.run, null);
+});
+
+test("lidAgree: the threshold is two consecutive checkpoints", () => {
+  assert.strictEqual(LID_AGREE, 2);
+});
