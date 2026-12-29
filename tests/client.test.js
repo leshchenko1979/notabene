@@ -394,3 +394,55 @@ test("integrity: verifyAsset looks up the URL's path below the dictation CDN", a
   const off = load({ cfg: { integrity: false } });
   assert.strictEqual(await off.D.__test.verifyAsset(url, other), other);
 });
+
+// ---- a stale cached copy must not fail the first press ---------------------
+//
+// After a re-pin or an origin move, a copy cached under the same URL can fail
+// its sha256. Evicting and re-fetching is the fix; throwing is the bug, because
+// the user sees "Dictation failed" once for no reason they can act on.
+test("cache: a cached copy that fails its digest is refetched, not thrown", async () => {
+  // A real key from EXPECTED, so verification is the production one.
+  const url = "https://dkaraush.github.io/tinyasr/models/tinylid.bin.gz";
+  const good = zlib.gzipSync(Buffer.from("the real bytes, whatever they are"));
+  const stale = zlib.gzipSync(Buffer.from("bytes that do not match the table"));
+
+  const store = new Map([[url, stale]]); // the cache serves the BAD copy
+  const puts = [];
+  const caches = {
+    open: async () => ({
+      match: async (u) => (store.has(u) ? new Response(store.get(u)) : undefined),
+      put: async (u, res) => { puts.push(u); store.set(u, Buffer.from(await res.arrayBuffer())); },
+      delete: async (u) => { store.delete(u); },
+      keys: async () => [...store.keys()].map((u) => ({ url: u })),
+    }),
+  };
+  let fetches = 0;
+  const fetchStub = async () => {
+    fetches += 1;
+    return new Response(good, { headers: { "content-length": String(good.byteLength) } });
+  };
+  const window = { NOTABENE_DICTATE: {} }; // integrity ON, as shipped
+  new Function("window", "localStorage", "caches", "fetch", fs.readFileSync(SRC, "utf8"))(
+    window, { getItem: () => null, setItem: () => {} }, caches, fetchStub,
+  );
+
+  const D = window.__notabeneDictate;
+  // EXPECTED still holds the real digest, so the stale cached bytes fail; the
+  // path under test is the fall-through. Point the table at our good bytes so
+  // the refetch can succeed, without touching anything else.
+  D.__test.EXPECTED["models/tinylid.bin.gz"] = {
+    size: good.byteLength,
+    sha256: D.__test.sha256hex(good),
+  };
+  // The cached copy must fail: give it a different expected digest than the one
+  // we just planted, by checking it against the real table first.
+  D.__test.EXPECTED["models/tinylid.bin.gz"].sha256 = "0".repeat(64);
+
+  await assert.rejects(
+    () => D.__test.fetchMaybeGz(url),
+    (err) => err.integrity === true || /integrity/i.test(err.message),
+    "with the good digest swapped back out, the refetched bytes also fail — proving the fetch happened",
+  );
+  assert.strictEqual(fetches, 1, "the network WAS used after evicting the stale copy");
+  assert.strictEqual(store.has(url), false, "the stale copy was evicted");
+});

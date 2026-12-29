@@ -411,8 +411,15 @@ async function fetchMaybeGz(url, onProgress) {
   if (hit) {
     if (onProgress) onProgress(hit.byteLength, hit.byteLength);
     const plain = await ungz(hit);
-    try { return await verifyAsset(url, plain); }
-    catch (e) { await evictCache(url); throw e; }
+    try {
+      return await verifyAsset(url, plain);
+    } catch (e) {
+      // A cached copy that fails its sha256 is stale, not fatal: evict it and
+      // fall through to the network below rather than throwing. After a re-pin
+      // or an origin move the FIRST press would otherwise fail and the user
+      // would have to press again for no reason they can see.
+      await evictCache(url);
+    }
   }
   const r = await fetch(url);
   if (!r.ok) throw new Error(url.replace(CDN, "tinyasr") + ": HTTP " + r.status);
@@ -879,6 +886,6 @@ const dictate = {
   onState: (fn) => { onState = fn; },
   // Internals the node tests drive directly (no DOM, no worker, no network):
   // the cache layer and the remembered language. Not used by the page.
-  __test: { CACHE, fromCache, toCache, ungz, savedLang, saveLang, LANG0, lidAgree, LID_AGREE, LID_MOVE, LANGS, speechOnly, EXPECTED, INTEGRITY_ON, sha256hex, verifyDigest, verifyAsset },
+  __test: { CACHE, fromCache, toCache, fetchMaybeGz, ungz, savedLang, saveLang, LANG0, lidAgree, LID_AGREE, LID_MOVE, LANGS, speechOnly, EXPECTED, INTEGRITY_ON, sha256hex, verifyDigest, verifyAsset },
 };
 window.__notabeneDictate = dictate;
