@@ -262,15 +262,17 @@ element boundaries** (inside `<code>` to inside `<strong>`) and check the clipbo
   forces the dark palette.
 - **`docs/demo.mp4`** is `record.py` driving a real Chromium at `architecture.html` with
   `--use-file-for-fake-audio-capture=<16 kHz mono wav>` (the clip padded with 8 s of silence so the
-  capture device does not replay it). The shipped cut is six segments, 720x450, **16.36 s**: a TUI
+  capture device does not replay it). The shipped cut is seven segments, 720x450, **17.00 s**: a TUI
   still (2.4 s, `/notabene architecture.md`), webm 0.9-3.0 (page + selection), 3.0-6.0 (composer,
   dictate), **10.6-11.8 (sentence one typing — the model-download gap sits between these)**, 16.2-20.66
-  (sentence two, Add note, Copy), and a TUI still (3.2 s) showing the pasted `Feedback on …` block.
+  (sentence two, Add note, Copy), a second TUI still (1.2 s, `tui_wait_on.png`) that **holds on the empty
+  prompt**, and only then a 2.6 s TUI still showing the pasted `Feedback on …` block. The pause is
+  deliberate: switching back to the terminal and pasting in the same instant reads as a jump cut.
   The track is **composed, not captured** — WebM recording carries no audio: the real mic clip runs
-  once at 6.08-11.74, and four synthesized clicks sit on the measured button events — composer 4.50,
-  dictate 6.00, Add note 10.90, Copy for agent 11.80. Event times come from frame-diff on the webm,
-  never from guesswork; `make_demo4.sh` is the recipe. `docs/demo.gif` is the same timeline at
-  640 px / 12 fps.
+  once at 6.08-11.74, and five synthesized ticks sit on the measured button events — composer 4.50,
+  dictate 6.00, Add note 10.90, Copy for agent 11.80, and the paste landing at 14.40. Event times come
+  from frame-diff on the webm, never from guesswork; `make_demo5.sh` is the recipe. `docs/demo.gif` is
+  the same timeline at 640 px / 12 fps.
 
 ## Deliberately not built
 
