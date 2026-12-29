@@ -69,7 +69,8 @@ The glob must be quoted — `node --test tests/` matches nothing and exits green
 - **Handles HTML artifacts too.** `nb page.html` opens a page as-is with the same notes and the same
   copy format — useful when an agent hands you an HTML artifact instead of markdown.
 - **Touch works.** Phone selection turns native handles rather than firing `mouseup`, and the layer
-  follows it: finger-sized pill, 16 px textarea, no keyboard hints where there is no keyboard.
+  follows it: the note box opens once the selection stops changing, 16 px textarea, no keyboard
+  hints where there is no keyboard.
 - **Works in any browser** — including the ones embedded in terminals like cmux, or an IDE preview
   pane. It's just an HTML page.
 
@@ -107,8 +108,10 @@ needs the network unless you pass `--inline-js-css`.
 
 ## Annotating
 
-- **Select any text** → a *Comment* pill appears, or press <kbd>⌘K</kbd> / <kbd>Ctrl-K</kbd>;
-  <kbd>⌘K</kbd> with nothing selected leaves a general note on the whole doc.
+- **Select any text** → the note box opens by itself (on touch, once the selection stops changing).
+  <kbd>⌘K</kbd> / <kbd>Ctrl-K</kbd> opens it on the current selection too; with nothing selected it
+  leaves a general note on the whole doc. `window.NOTABENE_AUTO_OPEN = false` brings back the
+  *Comment* pill, which opens the box on click.
 - <kbd>⌘↵</kbd> saves, <kbd>Esc</kbd> cancels. Notes collect in a side panel in document order;
   hover a card to edit (✎) or delete (×) it.
 - **Dictate** instead of typing: dictation starts as soon as the note box opens, and transcribes on

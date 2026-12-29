@@ -517,7 +517,18 @@
     } else fallback();
   }
 
-  // --- selection pill ------------------------------------------------------
+  // --- selection → composer ------------------------------------------------
+  //
+  // A finished selection opens the composer on its own: no pill to click. The
+  // pill helper below is kept intact as the fallback, restored verbatim by the
+  // kill switch `window.NOTABENE_AUTO_OPEN = false` — read once here, so it
+  // has to be set before this script runs.
+  const AUTO_OPEN = !(window.NOTABENE_AUTO_OPEN === false);
+  // A touch selection is built by dragging native handles, and Android fires
+  // touchend when the gesture STARTS (or never), so the range is only final
+  // once it has stopped changing. Long enough to outlast the gap between two
+  // handle drags, short enough not to feel like a wait.
+  const TOUCH_SETTLE = 700;
 
   function hidePill() {
     if (pill) pill.remove();
@@ -567,6 +578,9 @@
   // (a tap that clears the selection) hides the pill.
   let pillTimer = null;
   function checkSelection(delay) {
+    // Unreachable in the auto-open flow: that path owns the selection, and the
+    // pill is only the fallback the kill switch restores.
+    if (AUTO_OPEN) return;
     clearTimeout(pillTimer);
     pillTimer = setTimeout(function () {
       if (composer) return;
@@ -576,12 +590,67 @@
     }, delay || 0);
   }
 
-  document.addEventListener("mouseup", function () { checkSelection(0); });
-  document.addEventListener("touchend", function () { checkSelection(120); });
+  // --- auto-open ------------------------------------------------------------
+
+  function coarse() { return matchMedia("(pointer: coarse)").matches; }
+
+  // A range built without a mouse drag (shift+arrows, Ctrl+A) never reports a
+  // mouseup here, so it settles on the touch timer instead — the debounce that
+  // used to put the pill up. While the button is held the range is still being
+  // dragged and must not open anything.
+  let pointerDown = false;
+  document.addEventListener("mousedown", function () { pointerDown = true; }, true);
+  document.addEventListener("mouseup", function () { pointerDown = false; }, true);
+
+  // The click a drag-select leaves behind (Chromium fires one on the release
+  // target right after mouseup). By then the composer is already open, so that
+  // click would reach the outside-click handler below and close the composer
+  // the instant it appeared. Armed by auto-open, consumed by the next click.
+  let swallowClick = 0;
+
+  function autoOpen() {
+    const r = liveRange();
+    if (!r) { hidePill(); return; } // collapsed or UI selection: nothing opens
+    // Armed before the composer check on purpose: if a composer is ALREADY up,
+    // the click this gesture trails must not dismiss it either — selecting a
+    // second passage is not a way to cancel the first note.
+    swallowClick = Date.now() + 400;
+    if (composer) return; // one composer at a time
+    openComposer(r.cloneRange());
+  }
+
+  // Touch only, and its own timer: a range still being dragged must not open
+  // the composer, and the 250 ms pill debounce is neither reused nor shared —
+  // the two paths cannot cancel each other.
+  let settleTimer = null;
+  function settleAutoOpen() {
+    clearTimeout(settleTimer);
+    settleTimer = setTimeout(autoOpen, TOUCH_SETTLE);
+  }
+
+  document.addEventListener("mouseup", function () {
+    if (!AUTO_OPEN) return checkSelection(0);
+    // A coarse pointer's mouseup is a tap or the start of a handle drag, never
+    // the end of a selection: there, selectionchange decides.
+    if (coarse()) return;
+    autoOpen();
+  });
+  document.addEventListener("touchend", function () {
+    // Deliberately inert in the auto-open flow: touchend marks the START of an
+    // Android selection gesture, not its end.
+    if (!AUTO_OPEN) checkSelection(120);
+  });
   document.addEventListener("selectionchange", function () {
     const sel = getSelection();
     // The textarea owns a range while it is focused — not a document selection.
     if (sel.rangeCount && (inUI(sel.anchorNode) || inUI(sel.focusNode))) return;
+    if (AUTO_OPEN) {
+      // A mouse-drag selection is final at mouseup and opens at once; a touch
+      // or keyboard-built range has no such moment, so it waits until it stops
+      // changing. A collapsed range opens nothing either way.
+      if (coarse() || !pointerDown) settleAutoOpen();
+      return;
+    }
     checkSelection(250);
   });
   document.addEventListener("mousedown", function (e) {
@@ -840,6 +909,13 @@
   });
 
   document.addEventListener("click", function (e) {
+    // The click a drag-select leaves behind arrives after the composer is up,
+    // and so does the dictation button's own click from openComposer — only a
+    // click OUTSIDE the composer would dismiss it, so only that one is eaten.
+    if (swallowClick) {
+      if (Date.now() > swallowClick) swallowClick = 0;
+      else if (!(composer && composer.contains(e.target))) { swallowClick = 0; return; }
+    }
     const m = e.target.closest("mark.anno");
     if (m) {
       body.classList.add("anno-open");
