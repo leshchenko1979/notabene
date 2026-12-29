@@ -4,15 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>demo</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/skills/notabene/assets/styles.css">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/skills/notabene/assets/annotate.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@1.0.1/skills/notabene/assets/styles.css" integrity="sha384-+XT6WkD5GInMiBINdl1yVPIKmOKRA5sum6x0bIKU3MQE2BBrHvpjmG8n/E9yInDA" crossorigin="anonymous">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@1.0.1/skills/notabene/assets/annotate.css" integrity="sha384-TKCXqfaPSQSqo0StJPcZK30NY56DJnZBcA32KSUtabJL0wf4LuOLqxEVoeahPDVT" crossorigin="anonymous">
 </head>
 <body data-md-file="docs/demo.md" data-md-hash="18404cfa06e688dd">
 <article class="markdown-body"></article>
-<script src="https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.13.0/highlight.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/marked-highlight@2.2.4/lib/index.umd.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/marked-gfm-heading-id@4.1.5/lib/index.umd.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js" integrity="sha384-948ahk4ZmxYVYOc+rxN1H2gM1EJ2Duhp7uHtZ4WSLkV4Vtx5MUqnV+l7u9B+jFv+" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.13.0/highlight.min.js" integrity="sha384-UMsiOjbmGv1ol2vjUtOTDPN71jmOgxg9XMx1COgalJlvYvOoWBCdSHphcif+1FuY" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked-highlight@2.2.4/lib/index.umd.js" integrity="sha384-BjBE0bY2PIGsLgdqaC1+iwO397c7jxwJdNszWabXYxrbMXBTS9QCPxXJElH8xOE/" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked-gfm-heading-id@4.1.5/lib/index.umd.js" integrity="sha384-AfBBApo8mdLz/88akCqlD8FBp9ckhcuqWvfy2E32yJ/5u9z858eGxW7sLxvEdOgR" crossorigin="anonymous"></script>
 <script>// Page-side parser boot. render.py emits this source in a script tag with the
 // window.__notabenePageBoot(md, images) call appended to it, md and images
 // inlined as JSON literals; the other assets are linked from jsDelivr, this
@@ -71,7 +71,7 @@
 })();
 
 window.__notabenePageBoot("# notabene — live demo\n\nThis page was rendered from a Markdown file by `nb`. It is the real annotation\nlayer, not a screenshot: **select any text here, then write or dictate a note**\nand press **Copy for agent** to get a block you can paste back into a coding\nagent.\n\n- Drag-select a sentence → the note composer opens with the quote attached.\n- Press the mic and speak → the text lands in the box (or use the keyboard).\n- Notes are keyed to this document's content hash, so they come back on reload\n  and disappear if the document changes — a stale note is worse than no note.\n\n## What the output looks like\n\nThe copy button quotes the text, never line numbers, because the agent\nrewrites the file and line numbers drift:\n\n```\nFeedback on README.md (2 notes)\n\n1. § What the page downloads\n   > \"no server, no browser extension\"\n   Mention that the CDN is the only network call, and that --inline-js-css\n   is what removes it.\n\n2. § Annotating\n   > \"Notes are keyed to the document's content hash\"\n   Say what happens to the notes after the agent edits the file.\n```\n\nThe header carries the file path and the note count, each note names the section it came\nfrom, and the quoted text sits under it as a `>` line. A note left under no heading reads\n`(no section)`.\n\n## Markdown renders the way the source intended\n\nA table, a list, and a code block, to prove the page is a real renderer:\n\n| Input | What the page does |\n| --- | --- |\n| `nb doc.md` | renders, opens in the browser |\n| `nb doc.md --no-open` | renders, prints the path |\n| `nb doc.html` | injects the annotation layer into an existing page |\n\n1. Select text.\n2. Note it.\n3. Hand the notes back to the agent.\n\nInline code like `--out /tmp/page.html`, **bold**, *italic*, and a\n[link back to the repo](https://github.com/leshchenko1979/notabene).\n\n> A blockquote to show the typography.\n\n## Try it for real\n\n```sh\ngit clone https://github.com/leshchenko1979/notabene && cd notabene\nmkdir -p ~/.local/bin\nln -sf \"$PWD/skills/notabene/scripts/render.py\" ~/.local/bin/nb\nnb README.md\n```\n\nYou need Python 3 and nothing else — no Node, no build step, no server.\n",{});</script>
-<script src="https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/skills/notabene/assets/tinyasr-client.js"></script>
-<script src="https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/skills/notabene/assets/annotate.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@1.0.1/skills/notabene/assets/tinyasr-client.js" integrity="sha384-EdCo2IlvJOfGmnX7pnGjccte/syJPXvGof+faWxN1Trur/4nk0N/a/jWPwCW+xNf" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@1.0.1/skills/notabene/assets/annotate.js" integrity="sha384-dnPdxkRVYgF3lDRgEUeIXRML5HCItLejDSTqEZ1APIJzHjYkj0gHpO1dKRkycy/N" crossorigin="anonymous"></script>
 </body>
 </html>
