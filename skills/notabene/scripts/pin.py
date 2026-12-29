@@ -224,10 +224,15 @@ def cmd_check() -> int:
         try:
             served = _fetch(base + name)
         except RuntimeError as exc:
-            # Before the tag is cut the URL 404s; that is a release-step
-            # reminder, not a drifted hash, so it warns instead of failing.
-            print(f"WARN asset {name}: {exc} — is the tag cut and pushed?")
-            warnings += 1
+            # A pinned asset that cannot be fetched is a FAILURE, not a warning.
+            # The page links this exact URL and SRI hashes exactly these bytes:
+            # if it 404s, every rendered page is broken and the table cannot be
+            # verified at all. Only the *checkout* comparison below is a warn.
+            print(
+                f"FAIL asset {name}: {exc} — the pinned base serves nothing; "
+                "is the tag cut and pushed?"
+            )
+            failures += 1
             continue
         got = sha384_sri(served)
         want = own.get(name)
@@ -257,7 +262,7 @@ def cmd_check() -> int:
         print(f"{failures} check(s) failed — re-run pin.py and update the tables")
         return 1
     if warnings:
-        print(f"all hashes match the origin ({warnings} warning(s) above)")
+        print(f"all pinned assets match the origin ({warnings} warning(s) above)")
         return 0
     print("all hashes match the origin")
     return 0

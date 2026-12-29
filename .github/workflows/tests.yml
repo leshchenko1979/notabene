@@ -1,0 +1,42 @@
+# Run the code tests and the release gate on every push and PR.
+#
+# Two jobs on purpose, so a red is legible: `tests` is pure code, `pinned-assets`
+# needs the network and can go red for a CDN reason rather than a code reason.
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Python (CLI renderer)
+        run: python3 -m unittest discover -s tests -v
+      - name: Node (browser layer)
+        run: node --test tests/
+
+  pinned-assets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Every pinned asset still matches the origin
+        # Re-fetches the 4 npm scripts, the 5 dictation files and the 4 own
+        # assets, and exits 1 on a drifted digest, a wrong size, or a branch
+        # in the base. This is what keeps ASSET_INTEGRITY honest: the table is
+        # a checked-in constant, so nothing else would notice it going stale.
+        run: python3 skills/notabene/scripts/pin.py --check
