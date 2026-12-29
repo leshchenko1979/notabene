@@ -74,10 +74,12 @@ DICTATE_SRC = _read_asset_or_empty(
 # NOTABENE_ASSET_BASE overrides this base wholesale, so it must include the
 # asset path (…/skills/notabene/assets/), not just the repo root; point it at a
 # tag or sha for a pinned build.
-# The version carries NO "v" prefix on purpose: jsDelivr's gh resolver serves
-# `@1.0.0` but returns 404 for `@v1.0.0` even when the git tag is spelled
-# `v1.0.0` and its index lists 1.0.0. Measured 2026-12-29: @v1.0.0 404 x12,
-# @1.0.0 200, bytes identical to the checkout.
+# The version carries NO "v" prefix. Not because jsDelivr rejects the prefixed
+# form — it serves `@v1.0.1` fine — but because the bare form resolved first
+# when these tags were new, so it is the spelling that was actually measured
+# end to end. Both spellings now return identical bytes (verified 2026-12-29
+# for @v1.0.0, @1.0.0, @v1.0.1, @1.0.1 and @main); the bare form is kept for
+# consistency with the release tags' numeric version.
 PINNED_ASSET_BASE = (
     "https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@1.0.1/skills/notabene/assets/"
 )
