@@ -117,11 +117,12 @@ needs the network unless you pass `--inline-js-css`.
   under no heading at all is emitted as `(no section)`. The whole UI follows
   `prefers-color-scheme`.
 
-![Annotating a document and copying the notes](docs/demo.gif)
+![Annotate a document, then paste the notes into your agent](docs/demo.gif)
 
-*Type or dictate a note on the selection, save it, then **Copy for agent** — the screencast is a real
-page driven by a real microphone clip. The [mp4](docs/demo.mp4) is smaller, sharper and carries the
-audio; the gif above is silent.*
+*`/notabene architecture.md` in the terminal, the page it hands you, a dictated note on the one
+sentence that matters, then **Copy for agent** and the paste back into the agent. Real page, real
+microphone clip. The [mp4](docs/demo.mp4) is smaller, sharper and carries the audio; the gif above
+is silent.*
 
 ## Persistence
 
