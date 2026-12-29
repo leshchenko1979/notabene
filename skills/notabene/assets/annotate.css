@@ -24,6 +24,13 @@
     --anno-shadow:0 1px 2px #0000004d, 0 6px 24px #00000040;
   }
 }
+/* `hidden` is a UA rule (display:none) and loses to ANY author `display`, so
+   `.anno-mic { display: inline-flex }` made `micBtn.hidden = true` a no-op and
+   the composer rendered two Stop buttons at once. Make the attribute win for
+   everything the annotation layer owns, so the next `hidden = true` on a
+   styled control cannot silently fail either. */
+.anno-pill [hidden], .anno-composer [hidden], .anno-panel [hidden],
+.anno-toast [hidden] { display: none !important; }
 body { transition: padding-right .24s var(--anno-ease); }
 @media (min-width: 1060px) {
   body.anno-open { padding-right: var(--anno-w); }
@@ -89,9 +96,15 @@ mark.anno-pending { background: var(--anno-pending); box-shadow: inset 0 -2px 0 
   outline: 0; border-color: var(--anno-link); box-shadow: 0 0 0 3px var(--anno-sel);
 }
 .anno-composer-foot {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  display: flex; align-items: center; justify-content: flex-start; gap: 8px;
+  /* wrap whole cells instead of squeezing the hint: the phrase must never
+     break mid-sentence (see .anno-hint) and the row must stay readable */
+  flex-wrap: wrap; row-gap: 6px;
   margin-top: 9px; padding-top: .55em; border-top: 1px solid var(--anno-border);
 }
+/* Cancel/Add note stay hard right on whichever row they land on — the auto
+   margin does it even when they are alone on a wrapped second row. */
+.anno-composer-foot > span:last-child { margin-left: auto; }
 .anno-mic {
   display: inline-flex; align-items: center; gap: .4em;
 }
@@ -108,7 +121,6 @@ mark.anno-pending { background: var(--anno-pending); box-shadow: inset 0 -2px 0 
 @keyframes anno-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
 .anno-mic[disabled]:not([data-state="busy"]) { opacity: .45; cursor: default; }
 .anno-dl { margin-top: 8px; }
-.anno-dl[hidden] { display: none; }
 .anno-dl-text { display: block; color: var(--anno-faint); font-size: .74em; }
 .anno-dl-track {
   display: block; height: 3px; margin-top: 5px; border-radius: 2px;
@@ -118,7 +130,7 @@ mark.anno-pending { background: var(--anno-pending); box-shadow: inset 0 -2px 0 
   display: block; height: 100%; width: 0; background: var(--anno-accent);
   transition: width .15s linear;
 }
-.anno-hint { color: var(--anno-faint); font-size: .72em; }
+.anno-hint { color: var(--anno-faint); font-size: .72em; white-space: nowrap; }
 .anno-btn {
   padding: .34em .8em; color: var(--anno-fg); background: transparent;
   border: 1px solid transparent; border-radius: 6px;
