@@ -96,8 +96,18 @@ def _load_render_with_env(asset_base):
             os.environ["NOTABENE_ASSET_BASE"] = saved
 
 
+def own_sri(name):
+    """The sha384 SRI token render.py emits for one of its own four assets.
+
+    That is the digest of the PINNED CDN TAG (render.ASSET_INTEGRITY) — the
+    bytes the page's URL actually resolves to — NOT a digest of the checkout:
+    a local edit must leave what is emitted unchanged.
+    """
+    return render.ASSET_INTEGRITY[name]
+
+
 def local_sri(name):
-    """The sha384 SRI token render.py computes for a local asset, by bytes."""
+    """The sha384 of the local file — deliberately NOT what render.py emits."""
     with open(os.path.join(SKILL_DIR, "assets", name), "rb") as fh:
         return "sha384-" + base64.b64encode(hashlib.sha384(fh.read()).digest()).decode(
             "ascii"
@@ -478,7 +488,7 @@ class MainMarkdownTests(unittest.TestCase):
     def test_default_links_annotate_js_and_does_not_embed_it(self):
         html, stdout = self.render_md()
         self.assertIn(
-            f'<script src="{DEFAULT_ASSET_BASE}annotate.js" integrity="{local_sri("annotate.js")}" crossorigin="anonymous"></script>',
+            f'<script src="{DEFAULT_ASSET_BASE}annotate.js" integrity="{own_sri("annotate.js")}" crossorigin="anonymous"></script>',
             html,
         )
         self.assertIn(f"{DEFAULT_ASSET_BASE}styles.css", html)
@@ -532,6 +542,8 @@ class MainMarkdownTests(unittest.TestCase):
             ("--no-open",),
             ("--no-annotate",),
             ("--no-annotate", "--no-open"),
+            ("--no-dictate",),
+            ("--no-dictate", "--no-open"),
         ):
             with self.subTest(flags=flags):
                 html, _ = self.render_md(*flags)
@@ -593,7 +605,7 @@ class SriTests(unittest.TestCase):
             with self.subTest(asset=name):
                 tag = _tag(html, f"{DEFAULT_ASSET_BASE}{name}")
                 self.assertIsNotNone(tag, f"no tag for {name}")
-                self.assertIn(f'integrity="{local_sri(name)}"', tag)
+                self.assertIn(f'integrity="{own_sri(name)}"', tag)
                 self.assertIn('crossorigin="anonymous"', tag)
         for key, url in render.CDN.items():
             with self.subTest(script=key):
@@ -602,6 +614,71 @@ class SriTests(unittest.TestCase):
                 self.assertIn(f'integrity="{render.INTEGRITY[key]}"', tag)
                 self.assertIn('crossorigin="anonymous"', tag)
                 self.assertRegex(render.INTEGRITY[key], r"^sha384-[A-Za-z0-9+/=]{64}$")
+
+    def test_own_assets_are_hashed_from_the_pinned_tag_table_not_local_bytes(self):
+        """The table, not the checkout, is what the emitted integrity is.
+
+        The page links the pinned tag; jsDelivr is what serves the browser. So
+        ASSET_INTEGRITY must hold the four digests of that tag, and the local
+        file's digest must not be what any integrity attribute carries.
+        """
+        own = ("styles.css", "annotate.css", "annotate.js", "tinyasr-client.js")
+        self.assertEqual(sorted(render.ASSET_INTEGRITY), sorted(own))
+        for name in own:
+            with self.subTest(asset=name):
+                sri = render.ASSET_INTEGRITY[name]
+                self.assertRegex(sri, r"^sha384-[A-Za-z0-9+/]{64}$")
+                self.assertEqual(
+                    render._sri(name),
+                    sri,
+                    "_sri() must be a pure lookup of the pinned-tag table",
+                )
+                self.assertIn(
+                    f'integrity="{sri}"',
+                    _tag(self.render(render), f"{DEFAULT_ASSET_BASE}{name}"),
+                )
+
+    def test_dirty_checkout_still_emits_the_tagged_digest(self):
+        """A modified local asset must NOT change the emitted integrity.
+
+        This is the regression the table exists for: hashing the checkout made
+        every local edit (a comment line is enough) emit a digest the CDN never
+        serves, so SRI blocked all four assets and the page rendered nothing.
+        The checkout is simulated in a temp ASSET_DIR — the repo file is never
+        touched.
+        """
+        own = ("styles.css", "annotate.css", "annotate.js", "tinyasr-client.js")
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for name in own:
+            with open(os.path.join(SKILL_DIR, "assets", name), "rb") as fh:
+                buf = fh.read()
+            if name == "annotate.js":
+                buf += b"\n// a local edit the CDN will never serve\n"
+            with open(os.path.join(tmp.name, name), "wb") as fh:
+                fh.write(buf)
+        with open(os.path.join(tmp.name, "annotate.js"), "rb") as fh:
+            dirty = "sha384-" + base64.b64encode(
+                hashlib.sha384(fh.read()).digest()
+            ).decode("ascii")
+        self.assertNotEqual(
+            dirty,
+            render.ASSET_INTEGRITY["annotate.js"],
+            "fixture is useless unless the dirty file hashes differently",
+        )
+
+        saved_dir = render.ASSET_DIR
+        render.ASSET_DIR = tmp.name
+        try:
+            html = self.render(render)
+        finally:
+            render.ASSET_DIR = saved_dir
+
+        tag = _tag(html, f"{DEFAULT_ASSET_BASE}annotate.js")
+        self.assertIsNotNone(tag)
+        self.assertIn(f'integrity="{render.ASSET_INTEGRITY["annotate.js"]}"', tag)
+        self.assertNotIn(f'integrity="{dirty}"', tag)
+        self.assertEqual(html.count('integrity="sha384-'), 8, "4 npm + 4 own")
 
     def test_asset_base_override_drops_sri_for_the_four_assets_only(self):
         custom = "https://example.invalid/fork/assets/"
@@ -621,6 +698,143 @@ class SriTests(unittest.TestCase):
                 self.assertIn('crossorigin="anonymous"', tag)
         self.assertEqual(html.count('integrity="sha384-'), 4, "npm scripts only")
         self.assertEqual(html.count('crossorigin="anonymous"'), 4)
+
+
+class NoDictateTests(unittest.TestCase):
+    """`--no-dictate` sets window.NOTABENE_STT_AUTOSTART before annotate.js.
+
+    annotate.js (assets/annotate.js:897) presses the mic itself on composer
+    open unless that global is exactly `false`. The page's only lever is to
+    set it in an earlier script tag, so the test checks position, not just
+    presence: a global set after the layer loads changes nothing.
+    """
+
+    SET = "window.NOTABENE_STT_AUTOSTART = false;"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+        self.md_path = os.path.join(self.dir, "note.md")
+        with open(self.md_path, "w", encoding="utf-8") as fh:
+            fh.write("# Title\n\nSome paragraph.\n")
+        self.html_path = os.path.join(self.dir, "page.html")
+        with open(self.html_path, "w", encoding="utf-8") as fh:
+            fh.write(
+                "<!doctype html>\n<html>\n<head><title>p</title></head>\n"
+                "<body><p>hello</p></body>\n</html>\n"
+            )
+        self.out_path = os.path.join(self.dir, "out.html")
+
+    def render(self, source, *flags):
+        argv = ["render.py", source, "--no-open", "--out", self.out_path, *flags]
+        rc, _out, err = run_main(argv)
+        self.assertEqual(rc, 0, f"main() failed: {err}")
+        self.assertEqual(err, "")
+        with open(self.out_path, encoding="utf-8") as fh:
+            return fh.read()
+
+    def assert_armed_before_the_layer(self, html):
+        self.assertIn(self.SET, html)
+        self.assertLess(
+            html.index(self.SET),
+            html.index(f"{DEFAULT_ASSET_BASE}annotate.js"),
+            "the global must be set BEFORE annotate.js runs",
+        )
+
+    def test_markdown_mode_sets_the_global(self):
+        html = self.render(self.md_path, "--no-dictate")
+        self.assert_armed_before_the_layer(html)
+        # it must not leak into the default page
+        self.assertNotIn(self.SET, self.render(self.md_path))
+
+    def test_html_mode_sets_the_global(self):
+        html = self.render(self.html_path, "--no-dictate")
+        self.assert_armed_before_the_layer(html)
+        self.assertNotIn(self.SET, self.render(self.html_path))
+
+    def test_no_annotate_wins_over_no_dictate(self):
+        # no layer, no dictation, no global: the flag must stay a no-op there.
+        for source in (self.md_path, self.html_path):
+            with self.subTest(source=os.path.basename(source)):
+                html = self.render(source, "--no-annotate", "--no-dictate")
+                self.assertNotIn(self.SET, html)
+                self.assertNotIn("annotate.js", html)
+
+    def test_the_global_is_a_bare_false_literal(self):
+        # annotate.js compares `!== false`; anything truthy re-arms the mic.
+        html = self.render(self.md_path, "--no-dictate")
+        self.assertRegex(
+            html, r"NOTABENE_STT_AUTOSTART\s*=\s*false\s*;"
+        )
+        self.assertNotIn("NOTABENE_STT_AUTOSTART = true", html)
+
+
+class PinTableTests(unittest.TestCase):
+    """pin.py owns ASSET_INTEGRITY: it must be well formed and rewritable."""
+
+    PIN_PATH = os.path.join(SKILL_DIR, "scripts", "pin.py")
+
+    def load_pin(self):
+        spec = importlib.util.spec_from_file_location("notabene_pin", self.PIN_PATH)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        return module
+
+    def test_asset_integrity_table_is_non_empty_well_formed_and_complete(self):
+        own = ("styles.css", "annotate.css", "annotate.js", "tinyasr-client.js")
+        self.assertEqual(sorted(render.ASSET_INTEGRITY), sorted(own))
+        for name, sri in render.ASSET_INTEGRITY.items():
+            with self.subTest(asset=name):
+                self.assertRegex(sri, r"^sha384-[A-Za-z0-9+/]{64}$")
+
+    def test_write_sri_replaces_the_table_in_place_and_keeps_the_file_valid(self):
+        """The writer's textual patch must round-trip: rewrite, re-parse, same.
+
+        Simulates a stale table (all four digests wrong), formats a fresh one,
+        and asserts the file still parses and carries exactly the new values.
+        """
+        pin = self.load_pin()
+        with open(RENDER_PATH, encoding="utf-8") as fh:
+            src = fh.read()
+        fresh = {
+            name: "sha384-" + ("A" * 63) + str(i)
+            for i, name in enumerate(pin.OWN_ASSETS)
+        }
+        patched = pin.apply_asset_table(src, fresh)
+        self.assertNotEqual(patched, src)
+        self.assertEqual(len(re.findall(r"^ASSET_INTEGRITY = \{", patched, re.M)), 1)
+        table = pin._dict_literal(patched, "ASSET_INTEGRITY")
+        self.assertEqual(table, fresh)
+        # the rest of the file is byte-identical
+        self.assertEqual(
+            patched.replace(pin.format_asset_table(fresh), ""),
+            src.replace(pin.format_asset_table(pin._dict_literal(src, "ASSET_INTEGRITY")), ""),
+        )
+        # and the result still compiles as Python
+        compile(patched, RENDER_PATH, "exec")
+
+    def test_write_sri_is_idempotent_when_the_table_is_current(self):
+        pin = self.load_pin()
+        with open(RENDER_PATH, encoding="utf-8") as fh:
+            src = fh.read()
+        current = pin._dict_literal(src, "ASSET_INTEGRITY")
+        self.assertEqual(pin.apply_asset_table(src, current), src)
+
+    def test_apply_asset_table_refuses_a_file_with_no_table(self):
+        pin = self.load_pin()
+        with open(RENDER_PATH, encoding="utf-8") as fh:
+            src = fh.read()
+        stripped = pin._ASSET_TABLE_RE.sub("", src, count=1)
+        self.assertNotEqual(stripped, src)
+        with self.assertRaises(RuntimeError):
+            pin.apply_asset_table(stripped, pin._dict_literal(src, "ASSET_INTEGRITY"))
+
+    def test_format_asset_table_refuses_a_partial_table(self):
+        pin = self.load_pin()
+        with self.assertRaises(RuntimeError):
+            pin.format_asset_table({"styles.css": "sha384-x"})
 
 
 class MainHtmlTests(unittest.TestCase):
@@ -659,12 +873,12 @@ class MainHtmlTests(unittest.TestCase):
         html = self.render_html()
         tag = (
             f'<script src="{DEFAULT_ASSET_BASE}annotate.js" '
-            f'integrity="{local_sri("annotate.js")}" crossorigin="anonymous"></script>'
+            f'integrity="{own_sri("annotate.js")}" crossorigin="anonymous"></script>'
         )
         self.assertIn(tag, html)
         self.assertIn(
             f'<link rel="stylesheet" href="{DEFAULT_ASSET_BASE}annotate.css" '
-            f'integrity="{local_sri("annotate.css")}" crossorigin="anonymous">',
+            f'integrity="{own_sri("annotate.css")}" crossorigin="anonymous">',
             html,
         )
         self.assertNotIn(ANNOTATE_MARKER, html)
@@ -717,7 +931,7 @@ class MainHtmlTests(unittest.TestCase):
         html = self.render_html()
         tag = (
             f'<script src="{DEFAULT_ASSET_BASE}annotate.js" '
-            f'integrity="{local_sri("annotate.js")}" crossorigin="anonymous"></script>'
+            f'integrity="{own_sri("annotate.js")}" crossorigin="anonymous"></script>'
         )
         self.assertIn(tag, html)
         self.assertIn("<p>bare</p>", html)
@@ -729,6 +943,8 @@ class MainHtmlTests(unittest.TestCase):
             rc, stdout, err = run_main(["render.py", flag])
             self.assertEqual(rc, 0, f"{flag} must not look like a failure")
             self.assertIn("usage: nb <file.md|file.html>", stdout)
+            for opt in ("--no-open", "--no-annotate", "--no-dictate", "--out"):
+                self.assertIn(opt, stdout, f"{opt} must be documented in --help")
             self.assertEqual(err, "")
 
     def test_no_file_argument_still_exits_one_on_stderr(self):

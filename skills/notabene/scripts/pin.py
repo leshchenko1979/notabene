@@ -14,13 +14,21 @@ Two groups of remote bytes, two hash families:
         use, so their digest is of the decompressed bytes, while tinyasr.wasm
         is hashed as served. `size` is the same consumed-byte count.
 
-The tool's own four assets need no table here: render.py hashes them from the
-local files at render time, which is only valid if jsDelivr serves the pinned
-tag byte-identical to the checkout. `--check` verifies exactly that.
+  own   the tool's own four assets (styles.css, annotate.css, annotate.js,
+        tinyasr-client.js), paired with `ASSET_INTEGRITY` in render.py. The
+        page links them from the pinned CDN tag, so what it must hash is what
+        jsDelivr serves at that tag — never the local checkout, which a
+        developer may have edited. `--write-sri` regenerates that table; a
+        checkout that differs from the tag is only a warning, because the page
+        does not load the checkout (point NOTABENE_ASSET_BASE at your own base
+        to see local edits, which drops the SRI for these four).
 
-  pin.py            fetch everything and print both tables, ready to paste.
-  pin.py --check    fetch everything and exit 1 if a hash, a size, or the
-                    byte-identity of the pinned assets no longer holds.
+  pin.py               fetch everything and print all three tables, ready to
+                       paste.
+  pin.py --check       fetch everything and exit 1 if a hash, a size, or a
+                       table entry no longer matches the origin.
+  pin.py --write-sri   re-fetch the four own assets from the pinned base and
+                       rewrite ASSET_INTEGRITY in render.py in place.
 
 Python 3 stdlib only.
 """
@@ -92,18 +100,23 @@ def _dict_literal(src: str, name: str) -> dict:
     return ast.literal_eval(m.group(1))
 
 
-def read_render_tables() -> tuple[dict[str, str], dict[str, str], str]:
-    """(CDN, INTEGRITY, default asset base) straight from render.py."""
+def _read_render_src() -> str:
     with open(RENDER_PATH, encoding="utf-8") as fh:
-        src = fh.read()
+        return fh.read()
+
+
+def read_render_tables() -> tuple[dict[str, str], dict[str, str], dict[str, str], str]:
+    """(CDN, INTEGRITY, ASSET_INTEGRITY, default asset base) from render.py."""
+    src = _read_render_src()
     cdn = _dict_literal(src, "CDN")
     integrity = _dict_literal(src, "INTEGRITY")
+    own = _dict_literal(src, "ASSET_INTEGRITY")
     m = re.search(
         r'^PINNED_ASSET_BASE = \(\s*\n\s*"([^"]+)"', src, re.MULTILINE
     )
     if not m:
         raise RuntimeError("no PINNED_ASSET_BASE in render.py")
-    return cdn, integrity, m.group(1)
+    return cdn, integrity, own, m.group(1)
 
 
 def read_client_table() -> dict[str, tuple[int, str]]:
@@ -124,11 +137,19 @@ def read_client_table() -> dict[str, tuple[int, str]]:
 
 
 def cmd_print() -> int:
-    cdn, _integrity, _base = read_render_tables()
+    cdn, _integrity, _own, base = read_render_tables()
     print("# npm — the INTEGRITY table in render.py")
     for key, url in cdn.items():
         buf = _fetch(url)
         print(f'    "{key}": "{sha384_sri(buf)}",  # {len(buf)} bytes  {url}')
+    print()
+    print("# own assets — the ASSET_INTEGRITY table in render.py")
+    try:
+        for name in OWN_ASSETS:
+            buf = _fetch(base + name)
+            print(f'    "{name}": "{sha384_sri(buf)}",')
+    except RuntimeError as exc:
+        print(f"# cannot fetch the pinned base {base}: {exc}")
     print()
     print("# dictation — the EXPECTED table in tinyasr-client.js")
     print("# (sha256 of the CONSUMED bytes: the .gz files inflated; size = those bytes)")
@@ -144,7 +165,7 @@ def cmd_print() -> int:
 
 
 def cmd_check() -> int:
-    cdn, integrity, base = read_render_tables()
+    cdn, integrity, own, base = read_render_tables()
     expected = read_client_table()
     failures = 0
     warnings = 0
@@ -184,16 +205,22 @@ def cmd_check() -> int:
         else:
             print(f"ok   dict {rel} ({got[0]} bytes consumed)")
 
-    # --- own assets: the render-time sha384 only holds if the tag serves the
-    # checkout byte-for-byte. Nothing is hardcoded, so this cannot compare a
-    # stale hash — it catches a tag that points somewhere else.
+    # --- own assets: ASSET_INTEGRITY must be what the PINNED BASE serves, since
+    # that is the URL the page links and therefore the byte string the browser
+    # hashes. The checkout is NOT compared as a failure: a dirty or ahead
+    # checkout renders a working page that shows the tagged assets, which is
+    # correct — the page never loads the checkout. It warns so a developer sees
+    # why their local edit is not in the page.
     if "@main" in base:
         print(f"FAIL asset base: {base} is a branch, not a pinned tag/sha")
         failures += 1
+    if sorted(own) != sorted(OWN_ASSETS):
+        print(
+            f"FAIL sri table in {RENDER_PATH}: ASSET_INTEGRITY covers "
+            f"{sorted(own)}, expected {sorted(OWN_ASSETS)}"
+        )
+        failures += 1
     for name in OWN_ASSETS:
-        path = os.path.join(ASSET_DIR, name)
-        with open(path, "rb") as fh:
-            local = fh.read()
         try:
             served = _fetch(base + name)
         except RuntimeError as exc:
@@ -202,16 +229,29 @@ def cmd_check() -> int:
             print(f"WARN asset {name}: {exc} — is the tag cut and pushed?")
             warnings += 1
             continue
-        if served != local:
+        got = sha384_sri(served)
+        want = own.get(name)
+        if got != want:
             print(
-                f"FAIL asset {name}: {base}{name} differs from the checkout "
-                f"(served {len(served)} bytes sha384 {sha384_sri(served)}, "
-                f"local {len(local)} bytes sha384 {sha384_sri(local)}) — "
-                "SRI would block it"
+                f"FAIL sri {name}: ASSET_INTEGRITY in {RENDER_PATH} has "
+                f"{want!r}, {base}{name} serves {got} — run "
+                "pin.py --write-sri"
             )
             failures += 1
         else:
-            print(f"ok   asset {name} ({sha384_sri(local)})")
+            print(f"ok   sri {name} ({got})")
+        # A checkout that differs from the tag is expected mid-edit and is not
+        # an error: the page links the tag, not this tree.
+        path = os.path.join(ASSET_DIR, name)
+        with open(path, "rb") as fh:
+            local = fh.read()
+        if served != local:
+            print(
+                f"WARN checkout {name}: local differs from {base}{name} "
+                f"(local {sha384_sri(local)}) — local edits are not served unless "
+                "NOTABENE_ASSET_BASE points at them"
+            )
+            warnings += 1
 
     if failures:
         print(f"{failures} check(s) failed — re-run pin.py and update the tables")
@@ -220,6 +260,59 @@ def cmd_check() -> int:
         print(f"all hashes match the origin ({warnings} warning(s) above)")
         return 0
     print("all hashes match the origin")
+    return 0
+
+
+_ASSET_TABLE_RE = re.compile(
+    r"^ASSET_INTEGRITY = \{.*?^\}\n", re.MULTILINE | re.DOTALL
+)
+
+
+def format_asset_table(integrity: dict[str, str]) -> str:
+    """The ASSET_INTEGRITY block, formatted exactly as render.py spells it."""
+    missing = [name for name in OWN_ASSETS if name not in integrity]
+    if missing:
+        raise RuntimeError(f"no digest for {missing} — refusing to write a partial table")
+    lines = ["ASSET_INTEGRITY = {"]
+    for name in OWN_ASSETS:
+        lines.append(f'    "{name}": "{integrity[name]}",')
+    lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
+def apply_asset_table(src: str, integrity: dict[str, str]) -> str:
+    """render.py source with its ASSET_INTEGRITY block replaced."""
+    new_src, n = _ASSET_TABLE_RE.subn(
+        lambda _m: format_asset_table(integrity), src, count=1
+    )
+    if n != 1:
+        raise RuntimeError(f"no ASSET_INTEGRITY table found in {RENDER_PATH}")
+    return new_src
+
+
+def cmd_write_sri() -> int:
+    """Re-fetch the four own assets from the pinned base; rewrite render.py."""
+    _cdn, _integrity, _own, base = read_render_tables()
+    if "@main" in base:
+        print(f"FAIL asset base: {base} is a branch, not a pinned tag/sha")
+        return 1
+    fetched: dict[str, str] = {}
+    for name in OWN_ASSETS:
+        try:
+            buf = _fetch(base + name)
+        except RuntimeError as exc:
+            print(f"FAIL asset {name}: {exc}")
+            return 1
+        fetched[name] = sha384_sri(buf)
+        print(f"{name}: {fetched[name]} ({len(buf)} bytes)")
+    src = _read_render_src()
+    new_src = apply_asset_table(src, fetched)
+    if new_src == src:
+        print(f"{RENDER_PATH}: ASSET_INTEGRITY already up to date")
+        return 0
+    with open(RENDER_PATH, "w", encoding="utf-8", newline="") as fh:
+        fh.write(new_src)
+    print(f"{RENDER_PATH}: ASSET_INTEGRITY rewritten")
     return 0
 
 
@@ -232,7 +325,14 @@ def main(argv: list[str]) -> int:
         action="store_true",
         help="recompute from the origins and exit 1 on any mismatch",
     )
+    parser.add_argument(
+        "--write-sri",
+        action="store_true",
+        help="re-fetch the four own assets and rewrite ASSET_INTEGRITY in render.py",
+    )
     args = parser.parse_args(argv[1:])
+    if args.write_sri:
+        return cmd_write_sri()
     return cmd_check() if args.check else cmd_print()
 
 

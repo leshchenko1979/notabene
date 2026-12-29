@@ -6,7 +6,17 @@ dependencies: Python's standard library reads the file, hashes it and inlines
 local images. The browser assets are plain files in ../assets relative to
 this script.
 
-Usage: nb <file.md|file.html> [--no-open] [--no-annotate] [--out <path>]
+The emitted page links those four assets from a PINNED TAG, never from disk:
+the checkout is not what the browser loads. So the page carries the SRI of the
+tag as it is SERVED (`ASSET_INTEGRITY`, a checked-in table filled by pin.py),
+not a digest of the local bytes — a dirty or ahead checkout therefore renders
+a page that still loads, and shows the TAGGED assets. That is correct: the
+page always links the tag. To see local edits, point NOTABENE_ASSET_BASE at a
+base that serves them (an override emits no integrity attributes for these
+four).
+
+Usage: nb <file.md|file.html> [--no-open] [--no-annotate] [--no-dictate]
+          [--out <path>]
 """
 
 from __future__ import annotations
@@ -65,15 +75,18 @@ PINNED_ASSET_BASE = (
 ASSET_BASE = os.environ.get("NOTABENE_ASSET_BASE") or PINNED_ASSET_BASE
 
 # SRI for the tool's OWN four assets is emitted ONLY when ASSET_BASE is the
-# pinned default. jsDelivr serves the repo files byte-identical to the checkout,
-# so _sri() below can hash the local file at render time and get the digest the
-# browser will compute. Under NOTABENE_ASSET_BASE the user is pointing at bytes
-# this checkout has never seen (their fork, a local server, a stale cache), so a
-# hash computed here would not match and the browser would BLOCK the script —
-# losing the annotation layer entirely. That asymmetry is deliberate: the npm
-# parser tags (INTEGRITY) always carry SRI because they are immutable
-# version-pinned npm paths that no override changes; these four are emitted
-# without SRI under an override rather than risk breaking the page.
+# pinned default, and it is the digest of the PINNED TAG as jsDelivr serves it
+# (ASSET_INTEGRITY below) — a pure lookup, never a digest of the local file.
+# Hashing the checkout was a category error: the page never loads the checkout,
+# so the browser only agreed while HEAD sat exactly on the tag, and any local
+# edit made all four fail SRI and the page render nothing. Under
+# NOTABENE_ASSET_BASE the user is pointing at bytes this checkout has never seen
+# (their fork, a local server, a stale copy), so a table hash would not match
+# and the browser would BLOCK the script — losing the annotation layer
+# entirely. That asymmetry is deliberate: the npm parser tags (INTEGRITY)
+# always carry SRI because they are immutable version-pinned npm paths that no
+# override changes; these four are emitted without SRI under an override rather
+# than risk breaking the page.
 ASSET_BASE_PINNED = ASSET_BASE == PINNED_ASSET_BASE
 
 
@@ -323,21 +336,33 @@ INTEGRITY = {
     "headingId": "sha384-AfBBApo8mdLz/88akCqlD8FBp9ckhcuqWvfy2E32yJ/5u9z858eGxW7sLxvEdOgR",
 }
 
+# SRI for the tool's OWN four assets — the digests of the PINNED TAG as served
+# by jsDelivr's GitHub endpoint, NOT of the local checkout. The page links the
+# tag (PINNED_ASSET_BASE), so these are the bytes the browser will actually
+# hash; a digest of a local file would be right only while HEAD sits on the tag,
+# and a wrong integrity attribute blocks the script and drops the layer.
+# Regenerate with `python3 skills/notabene/scripts/pin.py --write-sri`;
+# `pin.py --check` fails if any of these disagrees with what the CDN serves.
+# Only used when ASSET_BASE is the pinned default (see ASSET_BASE_PINNED): an
+# overridden base emits no integrity attribute for these four at all.
+ASSET_INTEGRITY = {
+    "styles.css": "sha384-+XT6WkD5GInMiBINdl1yVPIKmOKRA5sum6x0bIKU3MQE2BBrHvpjmG8n/E9yInDA",
+    "annotate.css": "sha384-TKCXqfaPSQSqo0StJPcZK30NY56DJnZBcA32KSUtabJL0wf4LuOLqxEVoeahPDVT",
+    "annotate.js": "sha384-dnPdxkRVYgF3lDRgEUeIXRML5HCItLejDSTqEZ1APIJzHjYkj0gHpO1dKRkycy/N",
+    "tinyasr-client.js": "sha384-EdCo2IlvJOfGmnX7pnGjccte/syJPXvGof+faWxN1Trur/4nk0N/a/jWPwCW+xNf",
+}
+
 
 def _sri(name: str) -> str:
-    """sha384 SRI token for a local asset, read as bytes (no newline translation).
+    """sha384 SRI token for an own asset, looked up in the PINNED-TAG table.
 
-    Called at render time, not import time: jsDelivr serves the repo bytes
-    verbatim, so the digest of the local file is the digest of the fetched one.
-    Returns "" if the file is missing, so no integrity attribute is emitted.
+    The page links PINNED_ASSET_BASE, so the browser hashes the bytes that tag
+    serves — never the checkout. ASSET_INTEGRITY is those digests, so this is a
+    lookup and touches no file: a dirty or ahead checkout still emits a hash the
+    browser accepts. Returns "" when the name is not in the table, so no
+    integrity attribute is emitted.
     """
-    try:
-        with open(_asset_path(name), "rb") as fh:
-            buf = fh.read()
-    except OSError:
-        return ""
-    digest = hashlib.sha384(buf).digest()
-    return "sha384-" + base64.b64encode(digest).decode("ascii")
+    return ASSET_INTEGRITY.get(name, "") or ""
 
 
 def _asset_attrs(name: str) -> str:
@@ -392,9 +417,27 @@ def _file_url(path: str) -> str:
     return "file://" + encoded
 
 
-USAGE = "usage: nb <file.md|file.html> [--no-open] [--no-annotate] [--out <path>]\n"
+USAGE = (
+    "usage: nb <file.md|file.html> [--no-open] [--no-annotate] [--no-dictate]"
+    " [--out <path>]\n"
+)
 
-KNOWN_OPTIONS = frozenset(("--help", "--no-open", "--no-annotate", "--out"))
+KNOWN_OPTIONS = frozenset(
+    ("--help", "--no-open", "--no-annotate", "--no-dictate", "--out")
+)
+
+
+def _no_dictate_js(no_dictate: bool) -> str:
+    """A script tag that disarms dictation's autostart, or "" to leave it be.
+
+    `annotate.js` checks `window.NOTABENE_STT_AUTOSTART` when the composer
+    opens and presses Dictate itself unless it is exactly `false`. Setting the
+    global BEFORE that script runs is the only lever the page has, so the tag
+    is emitted immediately ahead of the layer's own scripts.
+    """
+    if not no_dictate:
+        return ""
+    return "<script>window.NOTABENE_STT_AUTOSTART = false;</script>\n"
 
 
 def main(argv: list[str]) -> int:
@@ -412,6 +455,7 @@ def main(argv: list[str]) -> int:
             return 2
     no_open = "--no-open" in args
     no_annotate = "--no-annotate" in args
+    no_dictate = "--no-dictate" in args
     out_path = None
     if "--out" in args:
         out_idx = args.index("--out")
@@ -484,6 +528,7 @@ def main(argv: list[str]) -> int:
             inject = (
                 f'\n<link rel="stylesheet" href="{ASSET_BASE}annotate.css"{_asset_attrs("annotate.css")}>\n'
                 + dataset
+                + _no_dictate_js(no_dictate)
                 + f'<script src="{ASSET_BASE}tinyasr-client.js"{_asset_attrs("tinyasr-client.js")}></script>\n'
                 + f'<script src="{ASSET_BASE}annotate.js"{_asset_attrs("annotate.js")}></script>\n'
             )
@@ -513,7 +558,8 @@ def main(argv: list[str]) -> int:
             layer_js = ""
         else:
             layer_js = (
-                f'<script src="{ASSET_BASE}tinyasr-client.js"{_asset_attrs("tinyasr-client.js")}></script>\n'
+                _no_dictate_js(no_dictate)
+                + f'<script src="{ASSET_BASE}tinyasr-client.js"{_asset_attrs("tinyasr-client.js")}></script>\n'
                 f'<script src="{ASSET_BASE}annotate.js"{_asset_attrs("annotate.js")}></script>'
             )
         html = f"""<!doctype html>
