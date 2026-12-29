@@ -421,6 +421,20 @@ function detect(x) {
 // Only the speech, as upstream's demo does it: 30 ms frames louder than the
 // mic's own noise floor (+12 dB, at least -55 dBFS), plus 200 ms around them.
 // Pauses and room noise never reach tinylid.
+//
+// A recording with no pause anywhere breaks that rule: its p10 floor is as loud
+// as its speech, so `floor + 12 dB` sits above the LOUDEST frame and every frame
+// is dropped — 11 of 640 real Russian notes came out as 0.00 s of speech this
+// way, which costs them both the language verdict and any audio at all. Only
+// when the primary rule keeps less than MIN_SPEECH, the clip is speech-loud and
+// not flat, fall back to the same idea measured against the clip itself: the
+// frames above its own median. Silence, steady room tone and white noise have
+// no such span (`peak - p10` under SPAN_MIN) and stay dropped.
+const ABOVE_FLOOR = 12; // dB over the clip's p10 floor
+const FLOOR_MIN = -55; // dBFS: never call anything below this speech
+const SPAN_MIN = 6; // dB between p10 and the loudest frame: less is a flat clip
+const PEAK_MIN = -45; // dBFS: the loudest frame must be speech-loud
+const MIN_SPEECH = 0.5 * 16000; // samples: under this there is nothing to measure
 function speechOnly(a) {
   const hop = 480, nf = Math.floor(a.length / hop);
   if (!nf) return a.subarray(0, 0);
@@ -430,11 +444,22 @@ function speechOnly(a) {
     for (let i = f * hop; i < (f + 1) * hop; i++) e += a[i] * a[i];
     db[f] = 10 * Math.log10(e / hop + 1e-12);
   }
-  const floor = [...db].sort((x, y) => x - y)[Math.floor(nf * 0.1)];
-  const thr = Math.max(floor + 12, -55), pad = Math.round(0.2 / 0.03);
-  const keep = new Uint8Array(nf);
-  for (let f = 0; f < nf; f++) if (db[f] > thr) for (let g = Math.max(0, f - pad); g <= Math.min(nf - 1, f + pad); g++) keep[g] = 1;
-  const out = new Float32Array(keep.reduce((s, k) => s + k, 0) * hop);
+  const sorted = [...db].sort((x, y) => x - y);
+  const floor = sorted[Math.floor(nf * 0.1)], pad = Math.round(0.2 / 0.03);
+  // A frame above `thr` is speech, plus 200 ms of context around it.
+  const mark = (thr) => {
+    const k = new Uint8Array(nf);
+    for (let f = 0; f < nf; f++) if (db[f] > thr) for (let g = Math.max(0, f - pad); g <= Math.min(nf - 1, f + pad); g++) k[g] = 1;
+    let n = 0;
+    for (let f = 0; f < nf; f++) n += k[f];
+    return { k, n };
+  };
+  let { k: keep, n: kept } = mark(Math.max(floor + ABOVE_FLOOR, FLOOR_MIN));
+  // No quiet region anywhere (see above): measure the clip against itself.
+  if (kept * hop < MIN_SPEECH && sorted[nf - 1] > PEAK_MIN && sorted[nf - 1] - floor >= SPAN_MIN) {
+    ({ k: keep, n: kept } = mark(sorted[nf >> 1]));
+  }
+  const out = new Float32Array(kept * hop);
   let o = 0;
   for (let f = 0; f < nf; f++) if (keep[f]) { out.set(a.subarray(f * hop, (f + 1) * hop), o); o += hop; }
   return out;
@@ -770,6 +795,6 @@ const dictate = {
   onState: (fn) => { onState = fn; },
   // Internals the node tests drive directly (no DOM, no worker, no network):
   // the cache layer and the remembered language. Not used by the page.
-  __test: { CACHE, fromCache, toCache, ungz, savedLang, saveLang, LANG0, lidAgree, LID_AGREE, LID_MOVE, LANGS },
+  __test: { CACHE, fromCache, toCache, ungz, savedLang, saveLang, LANG0, lidAgree, LID_AGREE, LID_MOVE, LANGS, speechOnly },
 };
 window.__notabeneDictate = dictate;

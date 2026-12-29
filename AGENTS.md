@@ -139,7 +139,8 @@ vendored; engine and tinylid each run in a Worker built from a Blob URL. Sizes/c
 **The language is detected, not fixed.** `en-ru-uk.tzf`'s three languages are the candidates; the client
 starts in `"en"`. While an utterance runs it keeps every 16 kHz chunk and asks **tinylid** (spoken-ID,
 own instance and model blob) at 1/2/5/10/20 s of **speech** (`LID_AT`; `speechOnly()` strips frames
-under the noise floor). A differing verdict drops the session, opens one in the detected language and
+under the noise floor, and falls back to the clip's own median when the floor rule would keep under
+0.5 s — a note with no pause anywhere has no quiet region to measure against). A differing verdict drops the session, opens one in the detected language and
 **replays the recording so far** with `reset: true` — replaced, not appended; a language outside
 `LANGS` is never switched to. `window.NOTABENE_DICTATE = {lang: "ru"}` pins one, `{auto: false}` turns
 detection off.

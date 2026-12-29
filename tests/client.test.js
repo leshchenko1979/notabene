@@ -200,3 +200,103 @@ test("lidAgree: a language outside the model's set never switches", () => {
 test("lidAgree: the threshold is two consecutive checkpoints", () => {
   assert.strictEqual(LID_AGREE, 2);
 });
+
+// ---- speechOnly: the VAD gate ---------------------------------------------
+// The gate keeps 30 ms frames louder than the clip's own noise floor (+12 dB,
+// at least -55 dBFS), plus 200 ms around them — so pauses and room tone never
+// reach tinylid. On a note with NO pause anywhere that rule drops the whole
+// recording: its p10 floor is as loud as its speech, so floor + 12 dB lands
+// above the loudest frame and speechOnly() returns 0.00 s (11 of 640 real
+// Russian notes, normal loudness). Those notes then got neither a language
+// verdict nor a transcript. The fix is a relative fallback that only runs when
+// the primary rule kept less than 0.5 s: keep the frames above the clip's own
+// median. Silence, flat room tone and white noise have no such span and stay
+// dropped.
+
+const { speechOnly } = load().D.__test;
+
+// The rule as it was before the fallback, to prove what it used to do.
+function speechOnlyOld(a) {
+  const hop = 480, nf = Math.floor(a.length / hop);
+  if (!nf) return a.subarray(0, 0);
+  const db = new Float32Array(nf);
+  for (let f = 0; f < nf; f++) {
+    let e = 0;
+    for (let i = f * hop; i < (f + 1) * hop; i++) e += a[i] * a[i];
+    db[f] = 10 * Math.log10(e / hop + 1e-12);
+  }
+  const floor = [...db].sort((x, y) => x - y)[Math.floor(nf * 0.1)];
+  const thr = Math.max(floor + 12, -55), pad = Math.round(0.2 / 0.03);
+  const keep = new Uint8Array(nf);
+  for (let f = 0; f < nf; f++) if (db[f] > thr) for (let g = Math.max(0, f - pad); g <= Math.min(nf - 1, f + pad); g++) keep[g] = 1;
+  const out = new Float32Array(keep.reduce((s, k) => s + k, 0) * hop);
+  let o = 0;
+  for (let f = 0; f < nf; f++) if (keep[f]) { out.set(a.subarray(f * hop, (f + 1) * hop), o); o += hop; }
+  return out;
+}
+
+// Deterministic voiced tone whose loudness envelope is `amp(t)` (t in seconds).
+function voiced(secs, amp) {
+  const sr = 16000, a = new Float32Array(Math.round(secs * sr));
+  for (let i = 0; i < a.length; i++) {
+    const t = i / sr;
+    a[i] = amp(t) * (0.6 * Math.sin(2 * Math.PI * 140 * t) + 0.3 * Math.sin(2 * Math.PI * 420 * t) + 0.1 * Math.sin(2 * Math.PI * 900 * t));
+  }
+  return a;
+}
+// Deterministic pseudo-random noise (no Math.random: tests must be stable).
+function noise(secs, dbfs) {
+  const sr = 16000, a = new Float32Array(Math.round(secs * sr));
+  let s = 12345;
+  const g = Math.pow(10, dbfs / 20);
+  for (let i = 0; i < a.length; i++) {
+    s = (s * 1103515245 + 12345) & 0x7fffffff;
+    a[i] = g * (s / 0x7fffffff * 2 - 1);
+  }
+  return a;
+}
+const secsOf = (x) => x.length / 16000;
+
+test("speechOnly: a note with no pause anywhere is not dropped", () => {
+  // The shape of the 11 broken notes: speech-loud throughout (-17 dB mean, peak
+  // about -8 dB), no quiet tail at all. The old rule returns 0.00 s.
+  const a = voiced(6, (t) => 0.18 + 0.46 * Math.pow((Math.sin(2 * Math.PI * 0.7 * t) + 1) / 2, 2));
+  assert.strictEqual(speechOnlyOld(a).length, 0, "the old rule really does drop the whole clip");
+  const sp = speechOnly(a);
+  assert.ok(secsOf(sp) >= 0.5, `keeps a plausible amount of speech (got ${secsOf(sp).toFixed(2)} s)`);
+  assert.ok(secsOf(sp) <= secsOf(a) + 1e-9, "never invents audio");
+  assert.ok(secsOf(sp) >= 0.4 * secsOf(a), `most of the note survives (got ${secsOf(sp).toFixed(2)} of ${secsOf(a)} s)`);
+});
+
+test("speechOnly: a note with pauses is byte-identical to before", () => {
+  // 1 s quiet, 2 s speech, 1 s quiet: the primary rule already finds the speech,
+  // so the fallback must not touch a single sample.
+  const a = voiced(4, (t) => (t >= 1 && t < 3 ? 0.3 : 0.0005));
+  const got = speechOnly(a);
+  assert.deepStrictEqual([...got], [...speechOnlyOld(a)], "no change where the primary rule worked");
+  assert.ok(secsOf(got) > 1.9 && secsOf(got) < 2.9, `about the 2 s of speech survive (got ${secsOf(got).toFixed(2)} s)`);
+});
+
+test("speechOnly: silence and room tone never become speech", () => {
+  assert.strictEqual(speechOnly(new Float32Array(5 * 16000)).length, 0, "digital silence");
+  for (const dbfs of [-70, -50, -35, -20]) {
+    assert.strictEqual(speechOnly(noise(5, dbfs)).length, 0, `white noise at ${dbfs} dBFS stays dropped`);
+  }
+  const hum = new Float32Array(5 * 16000).map((_, i) => 0.02 * Math.sin(2 * Math.PI * 50 * i / 16000));
+  assert.strictEqual(speechOnly(hum).length, 0, "steady 50 Hz hum has no span, so no speech");
+});
+
+test("speechOnly: a quiet no-pause clip is still not speech", () => {
+  // Same envelope as the no-pause clip above, 40 dB quieter: the peak gate holds.
+  const a = voiced(6, (t) => 0.0018 + 0.0046 * Math.pow((Math.sin(2 * Math.PI * 0.7 * t) + 1) / 2, 2));
+  assert.strictEqual(speechOnly(a).length, 0);
+});
+
+test("speechOnly: deterministic, and empty or sub-frame input yields nothing", () => {
+  const a = voiced(3, (t) => 0.2 + 0.3 * Math.pow((Math.sin(2 * Math.PI * 0.5 * t) + 1) / 2, 2));
+  const one = speechOnly(a), two = speechOnly(a);
+  assert.deepStrictEqual([...one], [...two], "same input, same output");
+  assert.ok(one.length % 480 === 0, "whole 30 ms frames only");
+  assert.strictEqual(speechOnly(new Float32Array(0)).length, 0);
+  assert.strictEqual(speechOnly(new Float32Array(200)).length, 0, "shorter than one frame");
+});
