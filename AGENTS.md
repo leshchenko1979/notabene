@@ -260,10 +260,10 @@ element boundaries** (inside `<code>` to inside `<strong>`) and check the clipbo
   tone and the recognizer correctly answers **"Heard nothing"**.
 - **Screenshots**: `sed 's/(prefers-color-scheme: dark)/(min-width: 0px)/g' demo.html > demo-dark.html`
   forces the dark palette.
-- **`docs/demo.mp4`** is `record.py` driving a real Chromium at `architecture.html` with
+- **`docs/demo.mp4`** is `docs/demo/record.py` driving a real Chromium at `assets/architecture.html` with
   `--use-file-for-fake-audio-capture=<16 kHz mono wav>` (the clip padded with 8 s of silence so the
   capture device does not replay it). The shipped cut is **31.0 s at 720x450**, built by
-  `/tmp/nbcast/build13.py` — machine stills for both terminals, the recorded webm for the page, and
+  `docs/demo/build.py` — machine stills for both terminals, the recorded webm for the page, and
   four burned-in captions (cap0/1/2/3.png) over every frame. It opens on the **problem**, not the
   tool: `cold_000..165` at 20 fps show the same request typed by hand — the typo `architecure`
   corrected by backspace, then ` near the retry bit?` offered as a location, then a full
@@ -277,6 +277,14 @@ element boundaries** (inside `<code>` to inside `<strong>`) and check the clipbo
   pause between sentences → sentence two 23.29-24.33 → a still of the settled transcript →
   26.00 Add note → the margin note renders 26.04 → Copy and the toast → `tui_wait` holding on an
   **empty command line** → `tui_after` with the copied block pasted into that prompt.
+- **The video is rebuilt from the repo, not from a scratch directory.** `docs/demo/` holds the recipe
+  and its inputs: `make.sh` runs `panels.py` (both terminals, the typed command, the agent's thinking),
+  `cold.py` (the opening struggle, 166 frames + a keystroke-tick list), `captions.py` (the four bands)
+  and `build.py` (segment assembly, audio mix, mux), all from `assets/` — `recording.webm` (the real
+  Chromium take), `voice.ogg` (the microphone clip), the two synthesized click samples. `sh make.sh`
+  takes ~18 s and reproduces `docs/demo.mp4` **byte-for-byte** (sha256 `8eefdf91…`); verified by
+  rebuilding after the recipe was moved out of `/tmp`. Stills and the mix are written into `work/`
+  and are not committed. Nothing generated is committed except the final mp4.
 - **The captions change on the phase they name, not near it.** cap0 (the question) holds the whole
   cold open; cap1 flips at **8.35** as the question ends and the terminal returns; cap2 at **12.46**,
   the frame the page replaces the terminal; cap3 at **26.04**, the frame the note card renders in the
@@ -293,11 +301,11 @@ element boundaries** (inside `<code>` to inside `<strong>`) and check the clipbo
   typing; every other sound is synthesized and placed on events measured off the webm by frame-diff,
   never guessed: the cold open's 130 keystroke ticks, 26 quiet key ticks plus a Return on the typed
   command, a tick as the page opens, the pill, the composer opening, Add note, Copy, and the paste
-  into the empty prompt last. Audio is mixed in Python (`build13.py` writes `mix13.wav`) rather than
+  into the empty prompt last. Audio is mixed in Python (`build.py` writes `mix13.wav`) rather than
   an ffmpeg graph, because `adelay` on absolute output times is where the earlier takes drifted.
-  `docs/demo.gif` is the same timeline at 640 px / 12 fps, silent — gif has no audio track, so the
-  captions carry all four steps there. Encode it with `-fps_mode cfr -r 12`: the `fps=12` filter
-  alone drops a third of the frames on this input (223 of 372, 18.6 s for a 31 s film).
+  There is no gif: it was 1.2 MB, silent, and
+  dropped a third of the frames under a plain `fps` filter — the README links the video instead, over
+  a poster frame. If one is ever wanted again, encode with `-fps_mode cfr -r 12`.
 
 ## Deliberately not built
 

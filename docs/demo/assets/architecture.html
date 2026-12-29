@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>architecture</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/skills/notabene/assets/styles.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/skills/notabene/assets/annotate.css">
+</head>
+<body data-md-file="architecture.md" data-md-hash="62f2444e42a4dce5">
+<article class="markdown-body"></article>
+<script src="https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.13.0/highlight.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked-highlight@2.2.4/lib/index.umd.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked-gfm-heading-id@4.1.5/lib/index.umd.js"></script>
+<script>// Page-side parser boot. render.py emits this source in a script tag with the
+// window.__notabenePageBoot(md, images) call appended to it, md and images
+// inlined as JSON literals; the other assets are linked from jsDelivr, this
+// one never is. It must never throw: when the CDN is unavailable the raw
+// markdown goes in a <pre class="notabene-raw"> so the page stays readable
+// and annotatable. Never write a literal closing script tag in any asset.
+(function () {
+  function esc(s) {
+    return String(s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  window.__notabenePageBoot = function (md, images) {
+    var article = document.querySelector(".markdown-body");
+    if (!article) return;
+    var marked = window.marked;
+    var hljs = window.hljs;
+    try {
+      if (!marked || !marked.Marked || !hljs || !hljs.highlight || !hljs.getLanguage) throw new Error("parser unavailable");
+      var mh = window.markedHighlight && window.markedHighlight.markedHighlight;
+      var gh = window.markedGfmHeadingId && window.markedGfmHeadingId.gfmHeadingId;
+      if (!mh || !gh) throw new Error("parser plugins unavailable");
+      var m = new marked.Marked(
+        gh(),
+        mh({
+          emptyLangClass: "hljs",
+          langPrefix: "hljs language-",
+          highlight: function (code, lang) {
+            var language = hljs.getLanguage(lang) ? lang : "plaintext";
+            return hljs.highlight(code, { language: language }).value;
+          },
+        })
+      );
+      m.setOptions({ gfm: true, breaks: false });
+      m.use({
+        renderer: {
+          image: function (o) {
+            var href = o.href || "";
+            var src = Object.prototype.hasOwnProperty.call(images, href) ? images[href] : href;
+            return '<img src="' + esc(src) + '" alt="' + esc(o.text || "") + '"' +
+              (o.title ? ' title="' + esc(o.title) + '"' : "") + ">";
+          },
+        },
+      });
+      article.innerHTML = m.parse(md);
+      return;
+    } catch (e) {
+      // fall through: offline, blocked CDN, or the parser threw
+    }
+    while (article.firstChild) article.removeChild(article.firstChild);
+    var pre = document.createElement("pre");
+    pre.className = "notabene-raw";
+    pre.textContent = md;
+    article.appendChild(pre);
+  };
+})();
+
+window.__notabenePageBoot("# Sync service — architecture\n\nThe sync service keeps a document cache per tenant and replays queued\nmutations when a client reconnects.\n\n## API\n\n`POST /v1/sync` accepts a mutation batch and returns the committed cursor.\nClients retry with exponential backoff; a rejected batch returns the\nlast known cursor and the client re-reads before sending again.\n\n## Requests\n\n| Endpoint | Method | Limit |\n| --- | --- | --- |\n| `/v1/sync` | POST | 200 batches/min |\n| `/v1/sync/{cursor}` | GET | 600 req/min |\n| `/v1/blob` | PUT | 20 MB per object |\n\nThe sync endpoint returns 429 above 200 batches per minute and the client\nhonours `Retry-After`.\n\n## Error rate\n\n| Service | Error rate | p99 |\n| --- | --- | --- |\n| sync | 42% | 180 ms |\n| blob | 0.4% | 210 ms |\n\nA failed batch leaves the cursor uncommitted and is retried by the client.\n",{});</script>
+<script src="https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/skills/notabene/assets/tinyasr-client.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/skills/notabene/assets/annotate.js"></script>
+</body>
+</html>

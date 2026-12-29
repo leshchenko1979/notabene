@@ -117,12 +117,13 @@ needs the network unless you pass `--inline-js-css`.
   under no heading at all is emitted as `(no section)`. The whole UI follows
   `prefers-color-scheme`.
 
-![Annotate a document, then paste the notes into your agent](docs/demo.gif)
+[![Annotate a document, then paste the notes into your agent](docs/demo-poster.png)](docs/demo.mp4)
 
-*Three steps, captioned in the video: **1** ask the skill for the page, **2** select the sentence and
-dictate the note, **3** copy the result and paste it to the agent. The speech model downloads before
-dictation starts, and the transcript trails the voice the way it does live. Real page, real microphone
-clip. The [mp4](docs/demo.mp4) is smaller, sharper and carries the audio; the gif above is silent.*
+*31-second [video](docs/demo.mp4), captioned, with the real microphone clip. Four steps: it opens on
+the struggle — the same request typed by hand, mistyped, erased — then **1** ask the skill for the
+page, **2** select the sentence and dictate the note, **3** copy the result and paste it back into the
+agent's prompt. The speech model downloads before dictation starts, and the transcript trails the
+voice the way it does live. Rebuild it from the assets in `docs/demo/` with `sh make.sh`.*
 
 ## Persistence
 
