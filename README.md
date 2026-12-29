@@ -26,6 +26,16 @@ plugin directory through `${CLAUDE_PLUGIN_ROOT}`, so a plugin update is a plugin
 update rather than a second copy of the tool. Auto-update is opt-in on your side:
 `/plugin` → marketplaces → enable auto-update.
 
+### Any agent with the skills CLI
+
+```
+npx skills add leshchenko1979/notabene
+```
+
+That is [skills.sh](https://www.skills.sh/leshchenko1979/notabene) pulling `skills/notabene/` into
+the skill directory of Claude Code, Cursor, Codex or whatever else the CLI supports. Listing is
+automatic for a public repo with `skills/<name>/SKILL.md`, so nothing on the repo side can go stale.
+
 ### Any other agent, or by hand
 
 ```sh
@@ -95,8 +105,8 @@ The glob must be quoted — `node --test tests/` matches nothing and exits green
 - **Touch works.** Phone selection turns native handles rather than firing `mouseup`, and the layer
   follows it: the note box opens once the selection stops changing, 16 px textarea, no keyboard
   hints where there is no keyboard.
-- **Works in any browser** — including the ones embedded in terminals like cmux, or an IDE preview
-  pane. It's just an HTML page.
+- **Runs in any browser** — including the ones embedded in terminals like cmux, or an IDE preview
+  pane. It's just an HTML page. "Runs" is not "saves": see *Persistence* for where notes survive.
 
 ## What the page downloads
 
@@ -199,6 +209,11 @@ answer is "they survive a reload" in Chrome and Firefox, "they survive until you
 Nothing is shared, synced or backed up: the notes live in this browser profile's storage for this
 origin, and only there.
 
+What has actually been driven end to end: Chromium — annotate, copy, dictate, notes restored after a
+reload — and `file://` pages in it, where annotate and copy work and dictation is refused for
+lacking a secure context. Firefox, Safari and the embedded webviews are **not** verified here; the
+Safari/webview row is the one that degrades to in-memory, as above.
+
 ## Flags
 
 ```
@@ -210,8 +225,9 @@ nb <file.md|file.html> [--no-open] [--no-annotate] [--out <path>] [--inline-js-c
   from the CDN; only the layer is dropped)
 - `--out <path>` — write to a specific path instead of a temp dir
 - `--inline-js-css` — inline `styles.css`, `annotate.css`, `annotate.js` and `tinyasr-client.js`
-  into the page instead of linking them from jsDelivr. The page then works from `file://` and
-  renders offline, though the four parser tags above stay remote
+  into the page instead of linking them from jsDelivr. The page then works from `file://` with no
+  second origin, but the four parser tags stay remote — so with no network the body still falls
+  back to raw markdown (`<pre>`, annotatable, not rendered).
 
 `nb --help` prints that line and exits 0. Running `nb` with no file at all is a usage error and
 exits 1.
@@ -282,12 +298,14 @@ the origins serve. Cutting a release therefore means three steps, not one:
 is no second implementation to rot. It warns (does not fail) when the tag's jsDelivr URL still 404s
 — the chicken-and-egg before a tag exists.
 
-## Install
+## From a checkout
 
-Not published to any registry — there is nothing to install with `pip` or `npm`. Run from a
-checkout; a bare clone works as-is. The symlinks above (`nb`, or `notabene` for the long name, both
-the same script) make the checkout's edits live with no install step. Keep `render.py` executable —
-it has a shebang, and the symlink path breaks without it.
+The plugin line at the top is the one-line install; this section is for anyone who would rather
+hold the source. A bare clone works as-is, and there is nothing here to install with `pip` or
+`npm` — the `notabene` name on PyPI belongs to an unrelated 2015 OpenStack library, so it can never
+be this one. The symlinks above (`nb`, or `notabene` for the long name, both the same script) make
+the checkout's edits live with no install step. Keep `render.py` executable — it has a shebang, and
+the symlink path breaks without it.
 
 ### As an agent skill
 
@@ -300,6 +318,17 @@ ln -s "$PWD/skills/notabene" ~/.claude/skills/notabene   # Claude Code
 
 Point your harness at `skills/notabene/SKILL.md` however it discovers skills — plain frontmatter +
 markdown, no harness-specific glue.
+
+## When the page looks broken
+
+Four failures worth recognising, because each is a design decision rather than a crash:
+
+| What you see | What it is |
+| --- | --- |
+| The body is raw markdown inside a `<pre>` | The four parser tags never arrived — no network, or a CDN block. The page is still annotatable. |
+| Nothing renders, and the console names a file and a digest | A pinned asset failed SRI: the bytes served for that tag are not the bytes the page was built from. |
+| **Dictate** does nothing, or reports an insecure context | The page is on `file://` or a non-localhost `http://` origin — the microphone needs a secure context. |
+| Notes are gone after a reload | The in-memory fallback above; the page warned on `beforeunload` before you left. |
 
 ## A note on trust
 
@@ -318,7 +347,10 @@ anything else served from that origin.
 
 Built on [mdopen](https://github.com/dahbiahmed/mdopen) by Ahmed Dahbi (MIT) — the renderer and
 annotation layer. On-device dictation uses [tinyasr](https://github.com/dkaraush/tinyasr) by Dmitry
-Karaush. This is an independent repo, not a GitHub fork; upstream history is preserved in git.
+Karaush (**Apache-2.0**), including the tinylid language-ID model; voice-activity detection is
+[silero-vad](https://github.com/snakers4/silero-vad) (**MIT**), served through that same origin.
+Those are the licences of the wasm and the weights this tool downloads and runs — the repo itself
+stays MIT. This is an independent repo, not a GitHub fork; upstream history is preserved in git.
 
 ## License
 
