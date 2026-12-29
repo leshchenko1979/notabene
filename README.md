@@ -128,7 +128,7 @@ needs the network unless you pass `--inline-js-css`.
 
 [![Annotate a document, then paste the notes into your agent](docs/demo-poster.webp)](docs/demo.mp4)
 
-*31-second [video](docs/demo.mp4), captioned, with the real microphone clip. Four steps: it opens on
+*30-second [video](docs/demo.mp4), captioned, with the real microphone clip. Four steps: it opens on
 the struggle — the same request typed by hand, mistyped, erased — then **1** ask the skill for the
 page, **2** select the sentence and dictate the note, **3** copy the result and paste it back into the
 agent's prompt. The speech model downloads before dictation starts, and the transcript trails the

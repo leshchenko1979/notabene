@@ -265,46 +265,50 @@ element boundaries** (inside `<code>` to inside `<strong>`) and check the clipbo
   forces the dark palette.
 - **`docs/demo.mp4`** is `docs/demo/record.py` driving a real Chromium at `assets/architecture.html` with
   `--use-file-for-fake-audio-capture=<16 kHz mono wav>` (the clip padded with 8 s of silence so the
-  capture device does not replay it). The shipped cut is **31.0 s at 720x450**, built by
-  `docs/demo/build.py` — machine stills for both terminals, the recorded webm for the page, and
+  capture device does not replay it). The shipped cut is **30.46 s at 720x450 with an aac track**,
+  built by `docs/demo/build.py` — machine stills for both terminals, the recorded webm for the page, and
   four burned-in captions (cap0/1/2/3.png) over every frame. It opens on the **problem**, not the
   tool: `cold_000..165` at 20 fps show the same request typed by hand — the typo `architecure`
   corrected by backspace, then ` near the retry bit?` offered as a location, then a full
   backspace-hold back to an empty prompt (8.3 s, one tick per keystroke). Then the loop:
   `tui_ask`/`tui_ask_off` blink (0.6 s) → `typ_00..25` type `/notabene architecture.md` one glyph per
   frame, a key tick each → **`think_00..05` the agent working after Enter: reading
-  `skills/notabene/SKILL.md`, rendering, opening the page** → webm 0.9-3.0 page + selection → 3.0-5.2
-  the pill and composer → **5.4-6.7 the speech model downloading 10%→100%** → **"Starting the
-  model"** → **a 0.5 s armed pause on `composer_open.png`: mic red, note box empty, nothing
-  happening** → **voice starts 18.38**, text **one full second behind it at 19.42** → a hold for the
-  pause between sentences → sentence two 23.29-24.33 → a still of the settled transcript →
-  26.00 Add note → the margin note renders 26.04 → Copy and the toast → `tui_wait` holding on an
-  **empty command line** → `tui_after` with the copied block pasted into that prompt.
+  `skills/notabene/SKILL.md`, rendering, opening the page** → webm 12.46-16.88 the page, the drag
+  across "A failed batch leaves …" and **the composer opening by itself: no pill, nothing clicked** →
+  **the speech model downloading 10 %→100 %** → **"Starting the model"** → **a 0.5 s armed pause on
+  `composer_open.png`: mic red, note box empty, nothing happening** → **voice starts 17.38**, text
+  **one full second behind it at 18.42** → a hold for the pause between sentences → sentence two
+  22.29-23.79 → a still of the settled transcript → 25.17 Add note → the notes panel slides in at
+  25.50 → Copy and the toast → `tui_wait` holding on an **empty command line** → `tui_after` with the
+  copied block pasted into that prompt.
 - **The video is rebuilt from the repo, not from a scratch directory.** `docs/demo/` holds the recipe
   and its inputs: `make.sh` runs `panels.py` (both terminals, the typed command, the agent's thinking),
   `cold.py` (the opening struggle, 166 frames + a keystroke-tick list), `captions.py` (the four bands)
   and `build.py` (segment assembly, audio mix, mux), all from `assets/` — `recording.webm` (the real
   Chromium take), `voice.ogg` (the microphone clip), the two synthesized click samples. `sh make.sh`
-  takes ~18 s and reproduces `docs/demo.mp4` **byte-for-byte** (sha256 `8eefdf91…`); verified by
-  rebuilding after the recipe was moved out of `/tmp`. Stills and the mix are written into `work/`
-  and are not committed. Nothing generated is committed except the final mp4.
+  takes ~20 s and reproduces `docs/demo.mp4` **byte-for-byte** (sha256 `7d64b19d…`, re-verified from
+  a clean `work/`). `record.py` writes the capture into `assets/rec/` (gitignored) and moves the take
+  to `assets/recording.webm`; it never wipes `assets/`, where the voice clip, clicks and page source
+  live. `make.sh` runs inside `work/`, so it copies the result to **`../../demo.mp4`** — `../demo.mp4`
+  is `docs/demo/demo.mp4`, which `.gitignore` drops, and the tracked video went un-updated by every
+  build until that path was fixed. Stills and the mix are written into `work/` and are not
+  committed. Nothing generated is committed except the final mp4.
 - **The captions change on the phase they name, not near it.** cap0 (the question) holds the whole
-  cold open; cap1 flips at **8.35** as the question ends and the terminal returns; cap2 at **12.46**,
-  the frame the page replaces the terminal; cap3 at **26.04**, the frame the note card renders in the
-  margin (measured at webm 18.25, one frame of tolerance). A caption stamped per SEGMENT is only
-  aligned if its segment boundary IS the phase boundary, so every edge is a separate segment, not a
-  caption swap mid-clip.
+  cold open; cap1 flips at **8.29** as the question ends and the terminal returns; cap2 at **12.46**,
+  the frame the page replaces the terminal; cap3 at **25.50**, the frame the notes panel slides in
+  (webm 18.25, one frame of tolerance). A caption stamped per SEGMENT is only aligned if its
+  segment boundary IS the phase boundary, so every edge is a separate segment, not a caption swap
+  mid-clip.
 - **The order is the point, and the build asserts it.** The download finishes before the mic is armed;
   the armed pause is exactly half a second on a still frame with an empty note box; only then does the
-  voice start, and the transcript trails it by a measured **1.0 s** (text1 19.42 against speech1
-  18.42) rather than running ahead of it. Six `assert`s guard those edges, plus a gif frame-count
-  check: a retime that breaks the order fails the build instead of shipping.
+  voice start, and the transcript trails it by a measured **1.0 s** (text1 18.42 against speech1
+  17.42) rather than running ahead of it. Nine `assert`s guard those edges: a retime that breaks the
+  order fails the build instead of shipping.
 - **The track is composed, not captured** — WebM recording carries no audio. The mic clip is the real
   recording, its 0.30 s lead-in trimmed so its first word lands a second before the text starts
   typing; every other sound is synthesized and placed on events measured off the webm by frame-diff,
   never guessed: the cold open's 130 keystroke ticks, 26 quiet key ticks plus a Return on the typed
-  command, a tick as the page opens, the pill, the composer opening, Add note, Copy, and the paste
-  into the empty prompt last. Audio is mixed in Python (`build.py` writes `mix13.wav`) rather than
+  command, a tick as the page opens, Add note, Copy, and the paste into the empty prompt last. Audio is mixed in Python (`build.py` writes `mix13.wav`) rather than
   an ffmpeg graph, because `adelay` on absolute output times is where the earlier takes drifted.
   There is no gif: it was 1.2 MB, silent, and
   dropped a third of the frames under a plain `fps` filter — the README links the video instead, over
