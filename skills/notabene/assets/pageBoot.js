@@ -1,9 +1,9 @@
-// Page-side parser boot. Phase 1 runs after the four blocking CDN <script>
-// tags and sets window.__notabenePageBoot(md, images); render.py then inlines
-// the raw markdown and image map as JSON literals in a second script tag.
-// It must never throw: when the CDN is unavailable the raw markdown is put in
-// a <pre class="notabene-raw"> so the page stays readable and annotatable.
-// Never write a literal closing script tag in any asset: it ends the tag.
+// Page-side parser boot. render.py emits this source in a script tag with the
+// window.__notabenePageBoot(md, images) call appended to it, md and images
+// inlined as JSON literals; the other assets are linked from jsDelivr, this
+// one never is. It must never throw: when the CDN is unavailable the raw
+// markdown goes in a <pre class="notabene-raw"> so the page stays readable
+// and annotatable. Never write a literal closing script tag in any asset.
 (function () {
   function esc(s) {
     return String(s)
