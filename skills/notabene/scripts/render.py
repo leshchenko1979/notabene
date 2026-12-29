@@ -7,7 +7,6 @@ local images. The browser assets are plain files in ../assets relative to
 this script.
 
 Usage: nb <file.md|file.html> [--no-open] [--no-annotate] [--out <path>]
-           [--inline-js-css]
 """
 
 from __future__ import annotations
@@ -41,27 +40,7 @@ def _read_asset(name: str) -> str:
         raise SystemExit(1)
 
 
-def _read_asset_or_empty(name: str, label: str) -> str:
-    try:
-        with open(_asset_path(name), "r", encoding="utf-8") as fh:
-            return fh.read()
-    except OSError as exc:
-        code = errno.errorcode.get(exc.errno, exc.strerror or str(exc))
-        sys.stderr.write(f"nb: {label} — cannot read {name} ({code})\n")
-        return ""
-
-
-CSS = _read_asset("styles.css")
-ANNOTATE_CSS = _read_asset("annotate.css")
-ANNOTATE_JS = _read_asset("annotate.js")
 PAGE_BOOT = _read_asset("pageBoot.js")
-
-# Dictation: tinyasr inlined as source text, because the page is a single file
-# in a temp dir — a sibling script would not load there. The asset is already a
-# classic script ending with window.__notabeneDictate = dictate.
-DICTATE_SRC = _read_asset_or_empty(
-    "tinyasr-client.js", "dictation unavailable"
-)
 
 # The page links the browser assets from jsDelivr's GitHub endpoint rather than
 # inlining them, so an `--out` page carries ~85 KB less than the markdown it
@@ -413,7 +392,9 @@ def _file_url(path: str) -> str:
     return "file://" + encoded
 
 
-USAGE = "usage: nb <file.md|file.html> [--no-open] [--no-annotate] [--out <path>] [--inline-js-css]\n"
+USAGE = "usage: nb <file.md|file.html> [--no-open] [--no-annotate] [--out <path>]\n"
+
+KNOWN_OPTIONS = frozenset(("--help", "--no-open", "--no-annotate", "--out"))
 
 
 def main(argv: list[str]) -> int:
@@ -421,9 +402,16 @@ def main(argv: list[str]) -> int:
     if "-h" in args or "--help" in args:
         sys.stdout.write(USAGE)
         return 0
+    # An unrecognised option is an error, not a no-op: a typo (or a flag that
+    # used to exist) must not silently render a different page than the one
+    # asked for. Exit 2 keeps it distinct from a missing file argument (1).
+    for a in args:
+        if a.startswith("--") and a not in KNOWN_OPTIONS:
+            sys.stderr.write(f"nb: unknown option {a}\n")
+            sys.stderr.write(USAGE)
+            return 2
     no_open = "--no-open" in args
     no_annotate = "--no-annotate" in args
-    inline_assets = "--inline-js-css" in args
     out_path = None
     if "--out" in args:
         out_idx = args.index("--out")
@@ -493,20 +481,12 @@ def main(argv: list[str]) -> int:
                 "<script>Object.assign(document.body.dataset,"
                 f"{{mdFile:{file_js},mdHash:\"{hash_hex}\"}});</script>\n"
             )
-            if inline_assets:
-                inject = (
-                    f"\n<style>{ANNOTATE_CSS}</style>\n"
-                    + dataset
-                    + (f"<script>{DICTATE_SRC}</script>\n" if DICTATE_SRC else "")
-                    + f"<script>{ANNOTATE_JS}</script>\n"
-                )
-            else:
-                inject = (
-                    f'\n<link rel="stylesheet" href="{ASSET_BASE}annotate.css"{_asset_attrs("annotate.css")}>\n'
-                    + dataset
-                    + f'<script src="{ASSET_BASE}tinyasr-client.js"{_asset_attrs("tinyasr-client.js")}></script>\n'
-                    + f'<script src="{ASSET_BASE}annotate.js"{_asset_attrs("annotate.js")}></script>\n'
-                )
+            inject = (
+                f'\n<link rel="stylesheet" href="{ASSET_BASE}annotate.css"{_asset_attrs("annotate.css")}>\n'
+                + dataset
+                + f'<script src="{ASSET_BASE}tinyasr-client.js"{_asset_attrs("tinyasr-client.js")}></script>\n'
+                + f'<script src="{ASSET_BASE}annotate.js"{_asset_attrs("annotate.js")}></script>\n'
+            )
             lower = html.lower()
             i = lower.rfind("</body>")
             if i == -1:
@@ -520,25 +500,17 @@ def main(argv: list[str]) -> int:
         md_js = _js_json(src)
         img_js = _js_json(image_map(src, md_dir))
         boot = f"{PAGE_BOOT}\nwindow.__notabenePageBoot({md_js},{img_js});"
-        if inline_assets:
-            head_css = f"<style>{CSS}{'' if no_annotate else ANNOTATE_CSS}</style>"
-        else:
-            head_css = (
-                f'<link rel="stylesheet" href="{ASSET_BASE}styles.css"'
-                f'{_asset_attrs("styles.css")}>'
+        head_css = (
+            f'<link rel="stylesheet" href="{ASSET_BASE}styles.css"'
+            f'{_asset_attrs("styles.css")}>'
+        )
+        if not no_annotate:
+            head_css += (
+                f'\n<link rel="stylesheet" href="{ASSET_BASE}annotate.css"'
+                f'{_asset_attrs("annotate.css")}>'
             )
-            if not no_annotate:
-                head_css += (
-                    f'\n<link rel="stylesheet" href="{ASSET_BASE}annotate.css"'
-                    f'{_asset_attrs("annotate.css")}>'
-                )
         if no_annotate:
             layer_js = ""
-        elif inline_assets:
-            layer_js = (
-                (f"<script>{DICTATE_SRC}</script>\n" if DICTATE_SRC else "")
-                + f"<script>{ANNOTATE_JS}</script>"
-            )
         else:
             layer_js = (
                 f'<script src="{ASSET_BASE}tinyasr-client.js"{_asset_attrs("tinyasr-client.js")}></script>\n'

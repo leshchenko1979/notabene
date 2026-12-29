@@ -41,49 +41,49 @@ the CDN serves `max-age=600` and revalidates (`304`).
 | `skills/notabene/scripts/pin.py` | Prints the pinned tables (`INTEGRITY` sha384, `EXPECTED` sha256+size) and `--check`s them against the origins — the release gate. |
 | `skills/notabene/assets/styles.css` | Document styling, light + dark via `prefers-color-scheme`. |
 | `skills/notabene/assets/annotate.css` | Client annotation layer styling, and the `--anno-*` token set. |
-| `skills/notabene/assets/annotate.js` | Client annotation layer — plain classic-script IIFE; linked by default, inlined only under `--inline-js-css`. |
+| `skills/notabene/assets/annotate.js` | Client annotation layer — plain classic-script IIFE, linked from the CDN like every other asset; it is never inlined. |
 | `skills/notabene/assets/pageBoot.js` | Parser boot: defines `window.__notabenePageBoot(md, images)`, parses with marked + highlight.js from the CDN, falls back to `<pre class="notabene-raw">`. |
 | `skills/notabene/assets/tinyasr-client.js` | On-device dictation — a classic script whose last line is `window.__notabeneDictate = dictate;`. |
 | `skills/notabene/SKILL.md` | The render → annotate → apply loop as an installable agent skill. |
 
 **The five assets live in `../assets` relative to the script and must stay there.** `SCRIPT_DIR =
-os.path.dirname(os.path.realpath(__file__))` (`render.py:26`) and `ASSET_DIR =
-os.path.join(os.path.dirname(SCRIPT_DIR), "assets")` (`:27`) are the two anchors; every asset read
-goes through `_asset_path` (`:30`). Assets are read at import time (`_read_asset`, `:34-42`, called
-`:54-57`), so copying `render.py` out on its own exits 1 before argument parsing. Keep `render.py`
+os.path.dirname(os.path.realpath(__file__))` (`render.py:25`) and `ASSET_DIR =
+os.path.join(os.path.dirname(SCRIPT_DIR), "assets")` (`:26`) are the two anchors; every asset read
+goes through `_asset_path` (`:29`). One asset is read at import time (`_read_asset`, `:33-40`, called
+`:43` for `pageBoot.js`), so copying `render.py` out on its own exits 1 before argument parsing. Keep `render.py`
 executable — a symlink to it breaks without the bit. `tinyasr-client.js` is
-the one asset allowed to be missing: `_read_asset_or_empty` (`:44`) returns `""` plus a warning. Under
-`--inline-js-css` the assets go in as **text**: none may contain a literal `</script>` (or `<!--`),
-none can close over module scope, none may be an ES module (see Landmines).
+the one asset allowed to be missing, and that is `pin.py`'s problem rather than `render.py`'s: no code
+path reads it at render time. The five assets are only ever referenced by URL — `render.py` reads just
+`pageBoot.js` into memory — so no asset's bytes are embedded in the page and none can close over
+module scope (see Landmines).
 
 ## The page: built in `render.py`, parsed in the browser
 
-**Four pinned, blocking CDN tags — do not bump one casually.** `CDN` (`render.py:320-325`), each paired
-with its `INTEGRITY` sha384 table (`:334-339`) and emitted as `<script src="…" integrity="sha384-…"
-crossorigin="anonymous">` by `_cdn_script()` (`:374-379`): `marked@15.0.12` → `window.marked` / class `marked.Marked`;
+**Four pinned, blocking CDN tags — do not bump one casually.** `CDN` (`render.py:305-310`), each paired
+with its `INTEGRITY` sha384 table (`:319-324`) and emitted as `<script src="…" integrity="sha384-…"
+crossorigin="anonymous">` by `_cdn_script()` (`:359-364`): `marked@15.0.12` → `window.marked` / class `marked.Marked`;
 `@highlightjs/cdn-assets@11.13.0` → `window.hljs`; `marked-highlight@2.2.4` →
 `window.markedHighlight.markedHighlight`; `marked-gfm-heading-id@4.1.5` →
 `window.markedGfmHeadingId.gfmHeadingId`. `@highlightjs/cdn-assets` is the only working browser build
 of hljs — `highlight.js@11/lib/common.min.js` is broken Terser output full of `require("./core")`.
 
 **Boot and its call share one inline script** — `render.py` emits `PAGE_BOOT` with
-`window.__notabenePageBoot(mdJs, imgJs);` appended in the same tag (`:516`); no `async`/`defer`, so
+`window.__notabenePageBoot(mdJs, imgJs);` appended in the same tag (`:502`); no `async`/`defer`, so
 order is parsing order and the article must be populated before `annotate.js` runs.
 
 **The page's own four assets are linked, not inlined, by default** — `styles.css`, `annotate.css`,
-`annotate.js`, `tinyasr-client.js` as `<link>`/`<script src>` at `ASSET_BASE` (`:520-527`, `:537-539`;
-html mode `:498-503`), default `PINNED_ASSET_BASE` =
-`https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@1.0.1/skills/notabene/assets/` (`:77-79`),
+`annotate.js`, `tinyasr-client.js` as `<link>`/`<script src>` at `ASSET_BASE` (`:503-518`;
+html mode `:484-489`), default `PINNED_ASSET_BASE` =
+`https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@1.0.1/skills/notabene/assets/` (`:62-64`),
 overridable wholesale with `NOTABENE_ASSET_BASE` (must include the asset path).
 
 **SRI asymmetry, deliberate.** The four npm tags ALWAYS carry `integrity`+`crossorigin` (immutable
 npm paths, no override changes them). The tool's own four get `integrity`/`crossorigin` via
-`_asset_attrs` (`:358-371`; sha384 of the local file computed at render time by `_sri`, `:342-355`)
-**only when the base is the pinned default** (`ASSET_BASE_PINNED`, `:92`). Under an override the
+`_asset_attrs` (`:343-356`; sha384 of the local file computed at render time by `_sri`, `:327-340`)
+**only when the base is the pinned default** (`ASSET_BASE_PINNED`, `:77`). Under an override the
 bytes may be a fork's or a local server's, and a stale hash would BLOCK the script and drop the
-layer — so an override emits no SRI for those four. `--inline-js-css` inlines them as text (no
-external tag, no SRI for them) — the offline/`file://` mode, and the one that makes the
-`</script>`-in-source rule bite; otherwise a CDN outage means no layer. Never link from
+layer — so an override emits no SRI for those four. There is no inline mode: the four assets are
+always external tags, so a CDN outage means no layer (and no styling). Never link from
 `raw.githubusercontent.com`: `text/plain` + `nosniff`, refused.
 
 **The anchors stay valid because the characters never move.** No text snapshot: offsets are computed
@@ -92,22 +92,23 @@ live (`charOffset()` `:142`, `textIndex()` `:149`), marking wraps characters wit
 rewrites the article's text — or walks it without skipping `inUI` — breaks every stored anchor.
 
 **Offline is a designed state, not a bug.** A CDN failure must not throw: the boot script catches and
-dumps the raw markdown into `<pre class="notabene-raw">` (`pageBoot.js:49-55`). On the default path the
-layer is itself a jsDelivr request, so a fully offline page is unannotatable — that is `--inline-js-css`.
+dumps the raw markdown into `<pre class="notabene-raw">` (`pageBoot.js:49-55`). The layer and the styles
+are jsDelivr requests too, so an offline page is neither rendered nor annotatable — assets are always
+linked, there is no self-contained page.
 
 **The markdown source and image map are JSON literals** with `<` rewritten to `\u003c` (`_js_json`,
-`render.py:95`) — never a `<script type="text/markdown">` block, which a `</script>` would break.
+`render.py:80`) — never a `<script type="text/markdown">` block, which a `</script>` would break.
 
 **The image map is keyed by the href as marked reports it, not as the markdown spells it.**
-`scan_image_hrefs` / `image_map` (`:203`, `:302`) skip fences and code spans, inline each local file to
-a `data:` URI (missing and >20 MB get a stderr note, `:147-154`) and pass `{href: dataUri}`.
-**`norm_href`** (`:165`) masks only `<…>` and backslash escapes — not marked's full normalisation — so
+`scan_image_hrefs` / `image_map` (`:188`, `:287`) skip fences and code spans, inline each local file to
+a `data:` URI (missing and >20 MB get a stderr note, `:126-133`) and pass `{href: dataUri}`.
+**`norm_href`** (`:150`) masks only `<…>` and backslash escapes — not marked's full normalisation — so
 a key mismatch fails silently as a pass-through.
 
 **`--no-annotate` keeps the CDN + boot** and drops only the annotation layer; in html mode with no
-`--out` nothing is written at all and the original file is opened in place (`:556-558`). Otherwise
+`--out` nothing is written at all and the original file is opened in place (`:538`). Otherwise
 html mode is string surgery — `<meta charset="utf-8">` when none is declared, a `<base>`, a dataset
-bootstrap, the layer spliced before `</body>` (`:459-509`).
+bootstrap, the layer spliced before `</body>` (`:453-495`).
 
 **There is no HTML sanitisation anywhere.** `pageBoot.js:45` does `article.innerHTML = m.parse(md)`,
 and marked passes raw HTML straight through — a doc from someone else can run script in a page that
@@ -120,12 +121,12 @@ origin. Treat "run `nb` on a doc you did not write" as executing that doc.
 byte-identical document; a simplification may drop the UI, not the restore path. Pruning: 30 days and
 the newest **40 documents** (`MAX_AGE`/`MAX_DOCS`, `annotate.js:26-27`; enforced `:343-348`).
 
-**The copy header's path is one the agent can act on.** `_display_path` (`render.py:388`) returns a
+**The copy header's path is one the agent can act on.** `_display_path` (`render.py:373`) returns a
 tuple, relative to the `nb` cwd and absolute when the file is outside it — so images must be `data:`
 URIs: the page lands in a temp dir where relative paths would dangle.
 
-**The annotation UI owns its palette.** `ANNOTATE_CSS` is almost all `--anno-*` variables in its own
-`:root` (`annotate.css:1-25`), mirroring styles.css (update both when theming), so the layer drops into
+**The annotation UI owns its palette.** `annotate.css` is almost all `--anno-*` variables in its own
+`:root` (`:1-25`), mirroring styles.css (update both when theming), so the layer drops into
 arbitrary host HTML without inheriting its colours. A few literals escaped the token set — mic red
 `#c23b2b` (`:105`, `:107`), `#fff` on the filled buttons (`:129`, `:206`) and count badge (`:227`).
 
@@ -224,13 +225,15 @@ rate**, not 16 kHz: a 16 kHz context over 48 kHz input delivers silence on some 
 **The "raw mic is silent, ask again with processing" probe must be per page, and the stream is never
 stopped on Stop** — a retry per utterance re-triggers the permission path mid-note.
 
-**The browser assets are plain classic scripts, never ES modules.** An ES module cannot be inlined into
-a `<script>` tag — `export`/`import` is a SyntaxError nothing catches. Keep `tinyasr-client.js` ending
-`window.__notabeneDictate = dictate;`.
+**The browser assets are plain classic scripts, never ES modules.** They are loaded as cross-origin
+`<script src>` tags, and the classic-script contract they rely on (`window.__notabeneDictate` as a
+global, no `import`/`export`) is what makes the load order deterministic. Keep `tinyasr-client.js`
+ending `window.__notabeneDictate = dictate;`.
 
-**A missing `tinyasr-client.js` makes dictation vanish, not fail** — `render.py` reads it with
-`try`/`except OSError` returning `""` plus a stderr warning, so nothing else notices. The tinyasr CDN is
-likewise soft: CORS `*`, no SLA.
+**A missing own asset is a silent SRI loss, not a render failure** — `render.py` never reads
+`tinyasr-client.js`; `_sri` (`:327-340`) returns `""` when a file is absent and `_asset_attrs` then
+emits no `integrity`, so the page still renders with an unprotected tag. `pin.py --check` is what
+catches the missing file. The tinyasr CDN is likewise soft: CORS `*`, no SLA.
 
 **The dictation error labels are a message regex.** "Mic blocked" vs "Dictation failed" is decided by
 matching the error text (`annotate.js:782-785`: `/AudioWorklet|fetch|network|HTTP/` is the engine's
@@ -245,8 +248,8 @@ committing, why `render.py` hashes the local files at render time for the own fo
 hardcoding, and why an overridden `NOTABENE_ASSET_BASE` must emit no SRI for them.
 
 **A `--out` with no usable path falls back to a temp dir.** `--out` at the end of the argv, or followed
-by another flag, is ignored (`render.py:426-430` — the next token must not start with `--`) and the
-render lands in `tempfile.mkdtemp(prefix="nb-")` (`:568`); `tests/test_render.py::
+by another flag, is ignored (`render.py:416-419` — the next token must not start with `--`) and the
+render lands in `tempfile.mkdtemp(prefix="nb-")` (`:546`); `tests/test_render.py::
 test_out_followed_by_a_flag_does_not_swallow_the_flag` guards it.
 
 ## When you change notabene itself
@@ -274,9 +277,10 @@ sha384 valid). Before the tag exists its own-asset URLs 404 and the check WARNS,
 
 ## Verifying
 
-`python3 -m unittest discover -s tests` covers the Python side — asset modes, the href scanner, the JSON
-escaping, and the SRI rules (`SriTests`: 8 hashes on a default page, 4 under `NOTABENE_ASSET_BASE`, 4
-with `--inline-js-css`) — in ~0.05 s, stdlib only. `node --test 'tests/*.test.js'` covers the pure JS: `copyfmt.test.js`
+`python3 -m unittest discover -s tests` covers the Python side — the asset wiring (including that the
+inlining constants are gone and an unknown option is rejected), the href scanner, the JSON escaping,
+and the SRI rules (`SriTests`: 8 hashes on a default page, 4 under `NOTABENE_ASSET_BASE`) — in ~0.05 s,
+stdlib only. `node --test 'tests/*.test.js'` covers the pure JS: `copyfmt.test.js`
 for the pasted block's exact bytes, `client.test.js` for the dictation client's CacheStorage layer,
 remembered language and integrity gate (all under `__test`, no DOM). What has NO unit tests is browser behaviour —
 the selection/Range handling, the workers, the microphone — so drive a real browser for those. Playwright **blocks `file://`**, so serve over http:

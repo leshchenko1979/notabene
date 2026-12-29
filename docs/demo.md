@@ -20,8 +20,8 @@ Feedback on README.md (2 notes)
 
 1. § What the page downloads
    > "no server, no browser extension"
-   Mention that the CDN is the only network call, and that --inline-js-css
-   is what removes it.
+   Mention that the assets always come from the CDN, so with no connection
+   the page renders nothing.
 
 2. § Annotating
    > "Notes are keyed to the document's content hash"

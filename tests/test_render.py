@@ -58,6 +58,19 @@ DEFAULT_ASSET_BASE = (
 )
 
 SRI_ATTR = ' integrity="sha384-'
+ASSET_TEXT_CACHE = {}
+
+
+def asset_text(name):
+    """The literal text of an asset file, read from disk.
+
+    render.py no longer keeps styles.css/annotate.css/annotate.js in memory (they
+    are linked, never inlined), so tests that need the bytes read the file.
+    """
+    if name not in ASSET_TEXT_CACHE:
+        with open(os.path.join(SKILL_DIR, "assets", name), encoding="utf-8") as fh:
+            ASSET_TEXT_CACHE[name] = fh.read()
+    return ASSET_TEXT_CACHE[name]
 
 
 def _load_render_with_env(asset_base):
@@ -401,15 +414,26 @@ class AssetResolutionTests(unittest.TestCase):
                 self.assertGreater(os.path.getsize(path), 0, f"empty asset: {path}")
 
     def test_loaded_asset_constants_are_non_empty(self):
-        for name in ("CSS", "ANNOTATE_CSS", "ANNOTATE_JS", "PAGE_BOOT", "DICTATE_SRC"):
-            with self.subTest(constant=name):
-                self.assertTrue(getattr(render, name), f"{name} is empty")
+        # PAGE_BOOT is the only asset render.py reads into memory; the other
+        # four are linked from the CDN and never loaded here.
+        self.assertTrue(render.PAGE_BOOT, "PAGE_BOOT is empty")
+
+    def test_inlined_asset_text_constants_are_gone(self):
+        # The inlining path is deleted, so no constant may hold an asset's text
+        # any more: a leftover one is dead code at best and a second copy of
+        # the asset at worst.
+        for name in ("CSS", "ANNOTATE_CSS", "ANNOTATE_JS", "DICTATE_SRC"):
+            with self.subTest(gone=name):
+                self.assertFalse(
+                    hasattr(render, name),
+                    f"{name} must not survive: it existed only for --inline-js-css",
+                )
 
     def test_annotate_marker_comes_from_annotate_js(self):
-        self.assertIn(ANNOTATE_MARKER, render.ANNOTATE_JS)
-        for name in ("CSS", "ANNOTATE_CSS", "PAGE_BOOT", "DICTATE_SRC"):
+        self.assertIn(ANNOTATE_MARKER, asset_text("annotate.js"))
+        for name in ("styles.css", "annotate.css", "pageBoot.js"):
             with self.subTest(other=name):
-                self.assertNotIn(ANNOTATE_MARKER, getattr(render, name))
+                self.assertNotIn(ANNOTATE_MARKER, asset_text(name))
 
     def test_default_asset_base(self):
         self.assertEqual(render.ASSET_BASE, DEFAULT_ASSET_BASE)
@@ -460,7 +484,7 @@ class MainMarkdownTests(unittest.TestCase):
         self.assertIn(f"{DEFAULT_ASSET_BASE}styles.css", html)
         self.assertIn(f"{DEFAULT_ASSET_BASE}annotate.css", html)
         self.assertNotIn(ANNOTATE_MARKER, html)
-        self.assertNotIn(render.ANNOTATE_JS, html)
+        self.assertNotIn(asset_text("annotate.js"), html)
         self.assertEqual(stdout.strip(), self.out_path)
 
     def test_default_page_still_inlines_the_local_image(self):
@@ -471,32 +495,47 @@ class MainMarkdownTests(unittest.TestCase):
         self.assertIn(data_uri, html)
         self.assertIn("# Title", html)
 
-    def test_inline_js_css_embeds_the_assets_and_no_cdn_asset_links(self):
-        html, _ = self.render_md("--inline-js-css")
-        self.assertIn(ANNOTATE_MARKER, html)
-        self.assertIn(render.ANNOTATE_JS, html)
-        self.assertIn(render.ANNOTATE_CSS, html)
-        self.assertNotIn("jsdelivr.net/gh/", html)
-        # the CDN parser scripts (marked/hljs) are unrelated npm URLs and stay
-        self.assertIn("cdn.jsdelivr.net/npm/marked@", html)
-
     def test_no_annotate_default_mode(self):
         html, _ = self.render_md("--no-annotate")
         self.assertNotIn("annotate.js", html)
         self.assertNotIn("annotate.css", html)
         self.assertNotIn(ANNOTATE_MARKER, html)
-        self.assertNotIn(render.ANNOTATE_JS, html)
-        self.assertNotIn(render.ANNOTATE_CSS, html)
+        self.assertNotIn(asset_text("annotate.js"), html)
+        self.assertNotIn(asset_text("annotate.css"), html)
         self.assertIn(f"{DEFAULT_ASSET_BASE}styles.css", html)
 
-    def test_no_annotate_inline_mode(self):
-        html, _ = self.render_md("--no-annotate", "--inline-js-css")
-        self.assertNotIn("annotate.js", html)
-        self.assertNotIn("annotate.css", html)
-        self.assertNotIn(ANNOTATE_MARKER, html)
-        self.assertNotIn(render.ANNOTATE_JS, html)
-        self.assertNotIn(render.ANNOTATE_CSS, html)
-        self.assertIn(render.CSS, html)
+    def assert_rejected(self, opt):
+        """`opt` is an error: non-zero exit, named on stderr, no page written."""
+        if os.path.exists(self.out_path):
+            os.remove(self.out_path)
+        rc, out, err = run_main(
+            ["render.py", self.md_path, "--no-open", "--out", self.out_path, opt]
+        )
+        self.assertNotEqual(rc, 0, f"{opt} must not succeed")
+        self.assertIn(opt, err, f"stderr must name {opt}: {err!r}")
+        self.assertIn("usage: nb <file.md|file.html>", err)
+        self.assertEqual(out, "")
+        self.assertFalse(os.path.exists(self.out_path), f"{opt} must write no page")
+
+    def test_removed_inline_flag_is_rejected_not_silently_ignored(self):
+        # No compatibility shim: --inline-js-css is gone, and passing it must
+        # fail loudly. Silently ignoring it would hand back a CDN page to a
+        # caller who asked for a self-contained one.
+        self.assert_rejected("--inline-js-css")
+
+    def test_unknown_option_is_rejected(self):
+        self.assert_rejected("--bogus")
+
+    def test_known_flags_are_all_accepted(self):
+        for flags in (
+            (),
+            ("--no-open",),
+            ("--no-annotate",),
+            ("--no-annotate", "--no-open"),
+        ):
+            with self.subTest(flags=flags):
+                html, _ = self.render_md(*flags)
+                self.assertIn('<article class="markdown-body">', html)
 
     def test_data_md_hash_changes_when_the_source_changes(self):
         html_a, _ = self.render_md()
@@ -583,21 +622,6 @@ class SriTests(unittest.TestCase):
         self.assertEqual(html.count('integrity="sha384-'), 4, "npm scripts only")
         self.assertEqual(html.count('crossorigin="anonymous"'), 4)
 
-    def test_inline_js_css_inlines_the_four_assets_with_no_integrity(self):
-        html = self.render(render, "--inline-js-css")
-        self.assertNotIn(DEFAULT_ASSET_BASE, html)
-        self.assertNotIn("jsdelivr.net/gh/", html)
-        self.assertIn(render.ANNOTATE_JS, html)
-        self.assertIn(render.ANNOTATE_CSS, html)
-        self.assertIn(render.CSS, html)
-        self.assertIn(render.DICTATE_SRC, html)
-        for name in ("styles.css", "annotate.css", "annotate.js", "tinyasr-client.js"):
-            with self.subTest(asset=name):
-                self.assertNotIn(f"{DEFAULT_ASSET_BASE}{name}", html)
-        # only the four npm parser tags still carry integrity/crossorigin
-        self.assertEqual(html.count('integrity="sha384-'), 4)
-        self.assertEqual(html.count('crossorigin="anonymous"'), 4)
-
 
 class MainHtmlTests(unittest.TestCase):
     def setUp(self):
@@ -644,7 +668,7 @@ class MainHtmlTests(unittest.TestCase):
             html,
         )
         self.assertNotIn(ANNOTATE_MARKER, html)
-        self.assertNotIn(render.ANNOTATE_JS, html)
+        self.assertNotIn(asset_text("annotate.js"), html)
         self.assertLess(html.rfind(tag), html.rfind("</body>"))
         self.assertIn("<p>hello</p>", html)
 
@@ -668,26 +692,10 @@ class MainHtmlTests(unittest.TestCase):
         self.assertIn(f'mdHash:"{expected}"', html)
         self.assertIn("Object.assign(document.body.dataset", html)
 
-    def test_inline_js_css_embeds_the_layer(self):
-        html = self.render_html("--inline-js-css")
-        self.assertIn(render.ANNOTATE_JS, html)
-        self.assertIn(ANNOTATE_MARKER, html)
-        self.assertIn(render.ANNOTATE_CSS, html)
-        self.assertNotIn("jsdelivr.net/gh/", html)
-        injected = html.rfind(render.ANNOTATE_JS)
-        self.assertLess(injected, html.rfind("</body>"))
-
     def test_no_annotate_default_mode_leaves_the_page_untouched(self):
         html = self.render_html("--no-annotate")
         self.assertEqual(html, self.source)
         self.assertNotIn(ANNOTATE_MARKER, html)
-        self.assertNotIn("annotate.js", html)
-
-    def test_no_annotate_inline_mode_leaves_the_page_untouched(self):
-        html = self.render_html("--no-annotate", "--inline-js-css")
-        self.assertEqual(html, self.source)
-        self.assertNotIn(ANNOTATE_MARKER, html)
-        self.assertNotIn(render.ANNOTATE_JS, html)
         self.assertNotIn("annotate.js", html)
 
     def test_existing_charset_and_base_are_not_duplicated(self):

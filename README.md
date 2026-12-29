@@ -80,7 +80,7 @@ That block is the whole product: plain markdown, quotes not line numbers, your w
 Verify without a browser:
 
 ```sh
-python3 -m unittest discover -s tests   # the CLI: asset modes, href scanner, JSON escaping
+python3 -m unittest discover -s tests   # the CLI: SRI rules, href scanner, JSON escaping
 node --test 'tests/*.test.js'           # the page's pure JS: paste format, asset cache, language memory
 ```
 
@@ -131,8 +131,8 @@ different bytes refuses the asset instead of running it. `NOTABENE_ASSET_BASE` s
 base wholesale (include the `…/skills/notabene/assets/` path), and under an override those four
 tags deliberately ship with **no** `integrity` — your fork or local server may serve different
 bytes, and a stale hash would block them and break the page. The four npm parser tags keep their
-SRI in every mode. `--inline-js-css` inlines all four assets instead, so no external tag and no
-`integrity` exists for them, leaving only the parser tags.
+SRI in every mode, and the four own assets are always linked from the CDN — there is no inlining
+mode, so a rendered page needs the network for its styling and its annotation layer.
 
 **Dictation comes from a second third-party origin, checked by sha256 in the client.** The wasm,
 the silero VAD, the language-ID blob and the 33 MB weights are served from
@@ -154,10 +154,10 @@ between opens** — measured 34.69 MiB then 31.87 MiB on the wire across two ope
 profile, the model re-fetched in full each time (the CDN serves `max-age=600`). WASM, VAD and the
 hints do come from disk cache. A page you never dictate on costs nothing this side.
 
-The four parser/highlighter tags are blocking. `--inline-js-css` removes the other four, which is
-what makes a page work from `file://` with no network — but those parser tags stay remote, so
-without a connection a rendered page falls back to raw markdown in a `<pre>`. Annotatable, not
-rendered.
+The four parser/highlighter tags are blocking, and all eight remote references are unconditional:
+the tool's own four assets are always linked from their CDN, never inlined. A rendered page
+therefore needs the network for its styling and its annotation layer, and without a connection it
+falls back to raw markdown in a `<pre>` — neither rendered nor annotatable.
 
 ## Annotating
 
@@ -217,20 +217,17 @@ Safari/webview row is the one that degrades to in-memory, as above.
 ## Flags
 
 ```
-nb <file.md|file.html> [--no-open] [--no-annotate] [--out <path>] [--inline-js-css]
+nb <file.md|file.html> [--no-open] [--no-annotate] [--out <path>]
 ```
 
 - `--no-open` — print the generated path instead of opening a browser
 - `--no-annotate` — plain rendered HTML, no annotation layer (the page still parses the markdown
   from the CDN; only the layer is dropped)
 - `--out <path>` — write to a specific path instead of a temp dir
-- `--inline-js-css` — inline `styles.css`, `annotate.css`, `annotate.js` and `tinyasr-client.js`
-  into the page instead of linking them from jsDelivr. The page then works from `file://` with no
-  second origin, but the four parser tags stay remote — so with no network the body still falls
-  back to raw markdown (`<pre>`, annotatable, not rendered).
 
 `nb --help` prints that line and exits 0. Running `nb` with no file at all is a usage error and
-exits 1.
+exits 1. An unrecognised `--option` is an error too: it exits 2 with the option named on stderr and
+the usage line — no option is silently ignored.
 
 ## What it does not do
 
@@ -325,7 +322,7 @@ Four failures worth recognising, because each is a design decision rather than a
 
 | What you see | What it is |
 | --- | --- |
-| The body is raw markdown inside a `<pre>` | The four parser tags never arrived — no network, or a CDN block. The page is still annotatable. |
+| The body is raw markdown inside a `<pre>` | The four parser tags never arrived — no network, or a CDN block. The annotation layer is a CDN request too, so with no connection the page is neither rendered nor annotatable. |
 | Nothing renders, and the console names a file and a digest | A pinned asset failed SRI: the bytes served for that tag are not the bytes the page was built from. |
 | **Dictate** does nothing, or reports an insecure context | The page is on `file://` or a non-localhost `http://` origin — the microphone needs a secure context. |
 | Notes are gone after a reload | The in-memory fallback above; the page warned on `beforeunload` before you left. |
@@ -339,9 +336,8 @@ The asset path is the other half and it is easy to miss: every page also execute
 scripts and stylesheets. All eight are pinned — the four npm parser scripts by version and SRI,
 the tool's own four by version `1.0.1` and SRI computed from the checkout, and the dictation origin
 by sha256 inside the client (see *What the page downloads* above). `NOTABENE_ASSET_BASE` drops SRI
-for the tool's own four when you point it somewhere else, and `--inline-js-css` removes them
-altogether. Records of your notes are stored under the page's origin in `localStorage`, readable by
-anything else served from that origin.
+for the tool's own four when you point it somewhere else. Records of your notes are stored under
+the page's origin in `localStorage`, readable by anything else served from that origin.
 
 ## Credits
 
