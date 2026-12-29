@@ -262,17 +262,30 @@ element boundaries** (inside `<code>` to inside `<strong>`) and check the clipbo
   forces the dark palette.
 - **`docs/demo.mp4`** is `record.py` driving a real Chromium at `architecture.html` with
   `--use-file-for-fake-audio-capture=<16 kHz mono wav>` (the clip padded with 8 s of silence so the
-  capture device does not replay it). The shipped cut is seven segments, 720x450, **17.00 s**: a TUI
-  still (2.4 s, `/notabene architecture.md`), webm 0.9-3.0 (page + selection), 3.0-6.0 (composer,
-  dictate), **10.6-11.8 (sentence one typing — the model-download gap sits between these)**, 16.2-20.66
-  (sentence two, Add note, Copy), a second TUI still (1.2 s, `tui_wait_on.png`) that **holds on the empty
-  prompt**, and only then a 2.6 s TUI still showing the pasted `Feedback on …` block. The pause is
-  deliberate: switching back to the terminal and pasting in the same instant reads as a jump cut.
-  The track is **composed, not captured** — WebM recording carries no audio: the real mic clip runs
-  once at 6.08-11.74, and five synthesized ticks sit on the measured button events — composer 4.50,
-  dictate 6.00, Add note 10.90, Copy for agent 11.80, and the paste landing at 14.40. Event times come
-  from frame-diff on the webm, never from guesswork; `make_demo5.sh` is the recipe. `docs/demo.gif` is
-  the same timeline at 640 px / 12 fps.
+  capture device does not replay it). The shipped cut is **20.92 s at 720x450**, built by
+  `/tmp/nbcast/build7.py` — machine stills for the terminal, the recorded webm for the page:
+  `tui_ask`/`tui_ask_off` blink (0.6 s) → `typ_00..25` type `/notabene architecture.md` one glyph per
+  frame → webm 0.9-2.8 page + selection → 3.0-5.2 the pill and composer → **5.4-6.7 the speech model
+  downloading 10%→100%** → 8.7-9.8 the model starting → **9.9-11.9 sentence one typing itself** →
+  15.9-16.9 sentence two → a still of the settled transcript → 17.4-18.5 Add note → 18.6-19.6 Copy and
+  the toast → `tui_wait` holding on the empty prompt → `tui_after` with the pasted `Feedback on …` block.
+- **The order is the point, and the build asserts it.** Text cannot type before the model is loaded,
+  so the download is shown before any voice; the mic clip starts only once the model is up, runs
+  **once and continuously** (9.17-14.83) so it reads as live dictation, and **Add note is clicked a
+  second after the clip ends and after the last word has appeared** — a click landing mid-sentence
+  reads as the agent ignoring you. `build7.py` carries four `assert`s for exactly these edges and
+  refuses to render if any is violated; the typing segments are time-compressed (1.65x/1.9x), which
+  is why the transcript keeps pace with speech.
+- **The two held stills are the pause.** `tui_wait` sits 1.1 s on the prompt after the copy and
+  before `tui_after` shows the paste: switching back to the terminal and pasting in the same instant
+  reads as a jump cut, so the paste needs its own frame to land on.
+- **The track is composed, not captured** — WebM recording carries no audio. The mic clip is the real
+  recording; every other sound is synthesized and placed on events measured off the webm by OCR and
+  frame-diff, never guessed: 26 quiet key ticks plus a Return on the typed command, the pill 5.24,
+  the composer opening 6.18, Add note 15.92, Copy 16.60, the paste 17.40. Audio is mixed in Python
+  (`build7.py` writes `mix7.wav`) rather than an ffmpeg graph, because `adelay` on absolute output
+  times is where the earlier takes drifted. `docs/demo.gif` is the same timeline at 640 px / 10 fps,
+  silent — gif has no audio track.
 
 ## Deliberately not built
 
