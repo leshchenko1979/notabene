@@ -31,17 +31,31 @@ Needs `python3` + Pillow, `ffmpeg`, and the two DejaVu fonts under
 
 `record.py` regenerates `recording.webm` from those inputs. It is the only stage
 that needs Playwright, and only when the capture itself must change; editing the
-cut does not.
+cut does not. It writes the browser's video into `assets/rec/` (gitignored) and
+moves the finished take over `assets/recording.webm` — it never wipes `assets/`,
+so the voice clip, clicks and page source survive a re-record.
+
+`record.py` also prints two logs that are the only honest way to time the cut.
+`TL` lines are its own wall clock around each control action; `PAGE` lines come
+from a MutationObserver inside the page (`window.__tl`) watching the composer, the
+mic label and the download bar. Together they give the start of every beat —
+composer opening, the label flipping to Stop, each download step, each transcript
+chunk, Add note, Copy — so `build.py`'s offsets are measured, not guessed.
 
 ## Changing the cut
 
 Timings live in `build.py` as one list of segments (`S`), each with a duration in
 seconds and a caption. The measured source events are constants at the top of the
-segment list — the recording's composer, save and copy moments, and the voice
-clip's speech onsets. `build.py` asserts the order it must preserve (model
-download before the voice, the 0.5 s armed pause, the transcript trailing the
-voice by a second, Add note after the transcript settles) and fails rather than
-shipping a drifted timeline. Add a segment, keep the asserts green, re-run.
+segment list, read off the recording frame by frame — the composer opening by
+itself, the model download, the transcript chunks, save and copy — plus the voice
+clip's speech onsets. The header comment of `build.py` keeps that beat table; it
+is the first thing to re-measure when the recording is retaken. There is no
+"pill" segment: the annotator opens the composer itself once text is selected,
+so one `select` segment covers the drag and the auto-open. `build.py` asserts the
+order it must preserve (model download before the voice, the 0.5 s armed pause,
+the transcript trailing the voice by a second, Add note after the transcript
+settles) and fails rather than shipping a drifted timeline. Add a segment, keep
+the asserts green, re-run.
 
 The audio is mixed in Python on absolute output times, not with an ffmpeg
 `adelay` graph: `adelay` drifts against the concatenated timeline, which is how

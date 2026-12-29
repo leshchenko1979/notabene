@@ -1,7 +1,7 @@
 #!/bin/sh
 # Rebuild docs/demo.mp4 from the assets in this directory.
 #
-#   sh make.sh          # writes ../demo.mp4
+#   sh make.sh          # writes ../demo.mp4  (docs/demo.mp4, relative to this file)
 #
 # Needs python3 with Pillow (panels/captions/cold), ffmpeg, and the two
 # DejaVu fonts under /usr/share/fonts/truetype/dejavu/. Everything else —
@@ -16,5 +16,5 @@ python3 ../panels.py
 python3 ../cold.py
 python3 ../captions.py
 python3 ../build.py
-cp demo.mp4 ../demo.mp4
-echo "wrote $(cd .. && pwd)/demo.mp4"
+cp demo.mp4 ../../demo.mp4
+echo "wrote $(cd ../.. && pwd)/demo.mp4"

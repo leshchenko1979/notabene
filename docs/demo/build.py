@@ -4,6 +4,23 @@ WEBM = "../assets/recording.webm"
 W, H, FPS, SR = 720, 450, 24, 48000
 TMP = "seg13"; shutil.rmtree(TMP, ignore_errors=True); os.makedirs(TMP)
 
+# ── what the recording actually shows ─────────────────────────────────
+# Times below are read off assets/recording.webm (1280x800, 25 fps, 20.36 s)
+# frame by frame — ffmpeg a still at T and look at it. record.py prints the
+# same beats on its own clock with a TL/PAGE line per event, so a re-record
+# can be re-measured without guessing:
+#   0.28  page painted            1.68  scrolled to the Error rate table
+#   3.56-3.80  the drag across "A failed batch leaves …"
+#   3.92  the composer opens BY ITSELF (there is no pill and nothing is clicked)
+#   3.96  the mic button reads "Stop" with the red dot, dictation already running
+#   4.32  "Loading the speech engine…"   4.40-5.20  download 0 % -> 100 %
+#   7.00  "Starting the model…"          9.36 first transcript chunk
+#   11.48 / 14.20 / 15.84  the rest of the transcript
+#   16.05 Stop pressed -> "Transcribing…" 16.88 label back to "Dictate"
+#   17.86 Add note clicked                17.94 the notes panel slides in
+#   18.88 Copy clicked                    18.96 "Copied — paste into your agent"
+# The recording has no pill segment any more: "select" covers drag + auto-open.
+
 # ── voice is the clock ────────────────────────────────────────────────
 # voice48.wav: speech1 0.342-3.356 | pause | speech2 4.181-5.210 | end 5.66
 VTRIM = 0.30                                  # drop the clip's lead-in silence
@@ -19,8 +36,8 @@ COLD_D        = COLD_N / COLD_RATE
 def still(t, out):
     subprocess.run(["ffmpeg","-y","-hide_banner","-loglevel","error","-ss","%.3f"%t,
                     "-i",WEBM,"-frames:v","1","-update","1",out], check=True)
-still(9.70,  "composer_open.png")   # composer up, mic armed, note box still empty
-still(16.95, "hold7.png")           # transcript settled, nothing clicked yet
+still(8.00,  "composer_open.png")   # composer open by itself, "Starting the model…", box empty
+still(17.30, "hold7.png")           # transcript settled, label back to Dictate, nothing clicked
 
 S = [
  dict(n="cold",    k="seq", src="cold/cold_%03d.png", d=COLD_D, rate=COLD_RATE, cap="cap0.png"),
@@ -29,14 +46,14 @@ S = [
  dict(n="type",    k="seq", src="typ_%02d.png",   d=1.63, rate=16, cap="cap1.png"),
  dict(n="typed",   k="img", src="typ_25.png",     d=0.40, cap="cap1.png"),
  dict(n="think",   k="seq", src="think_%02d.png", d=1.50, rate=4, cap="cap1.png"),
- dict(n="page",    k="webm", st=0.90, d=1.90, sp=1.00, sd=1.90, cap="cap2.png"),
- dict(n="pill",    k="webm", st=3.00, d=2.20, sp=1.00, sd=2.20, cap="cap2.png"),
- dict(n="load",    k="webm", st=5.40, d=1.30, sp=1.00, sd=1.30, cap="cap2.png"),
+ dict(n="page",    k="webm", st=0.40, d=1.90, sp=1.00, sd=1.90, cap="cap2.png"),
+ dict(n="select",  k="webm", st=3.20, d=1.20, sp=1.00, sd=1.20, cap="cap2.png"),
+ dict(n="load",    k="webm", st=4.40, d=1.30, sp=1.00, sd=1.30, cap="cap2.png"),
  dict(n="armed",   k="img", src="composer_open.png", d=ARMED, cap="cap2.png"),
  dict(n="listen",  k="img", src="composer_open.png", d=LAG,   cap="cap2.png"),
- dict(n="sen1",    k="webm", st=9.90,  d=3.00, sp=1.50, sd=2.00, cap="cap2.png"),
+ dict(n="sen1",    k="webm", st=11.20, d=3.42, sp=1.00, sd=3.42, cap="cap2.png"),
  dict(n="hold1",   k="img", src=None,  d=0.0,  cap="cap2.png"),
- dict(n="sen2",    k="webm", st=15.90, d=1.05, sp=1.00, sd=1.05, cap="cap2.png"),
+ dict(n="sen2",    k="webm", st=15.50, d=1.50, sp=1.00, sd=1.50, cap="cap2.png"),
  dict(n="hold",    k="img", src="hold7.png",  d=0.90, cap="cap2.png"),
  dict(n="save",    k="webm", st=17.40, d=0.7917, sp=1.00, sd=0.80, cap="cap2.png"),
  dict(n="note",    k="webm", st=18.25, d=0.2917, sp=1.00, sd=0.32, cap="cap3.png"),
@@ -59,9 +76,11 @@ BY = {s["n"]: s for s in S}
 def at(n, wt=0.0): return BY[n]["o"] + wt
 
 VCUE = at("listen")
-C = dict([("pill", at("pill", 3.66-3.00)), ("composer", at("pill", 4.60-3.00)),
-          ("voice", VCUE), ("add note", at("save", 18.15-17.40)),
-          ("copy", at("copy", 18.95-18.60)), ("paste", at("after", 0.02))])
+# Cues are the click/voice instants, each given as an offset into its segment.
+# There is no pill click any more and the composer opens itself, so the old
+# "pill" / "composer" pair is gone with the button that produced them.
+C = dict([("voice", VCUE), ("add note", at("save", 17.86-17.40)),
+          ("copy", at("copy", 18.88-18.60)), ("paste", at("after", 0.02))])
 
 v1_on, v2_on = VCUE+V1_ON, VCUE+V2_ON
 v1_end, v2_end, v_end = VCUE+V1_END, VCUE+V2_END, VCUE+V_END
@@ -140,7 +159,6 @@ dt = BY["type"]["d"]/26
 for i in range(26): mix(soft, BY["type"]["o"]+(i+0.5)*dt, 0.13)
 mix(btn, BY["type"]["o"]+26*dt+0.03, 0.28)
 mix(soft, BY["page"]["o"], 0.30)
-mix(soft, C["pill"], 0.45); mix(btn, C["composer"], 0.45)
 mix(btn, C["add note"], 0.55); mix(soft, C["copy"], 0.5); mix(soft, C["paste"], 0.42)
 for ln in open("cold_times.txt"):
     t, kind = ln.split()
