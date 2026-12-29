@@ -401,9 +401,9 @@ test("integrity: verifyAsset looks up the URL's path below the dictation CDN", a
 // its sha256. Evicting and re-fetching is the fix; throwing is the bug, because
 // the user sees "Dictation failed" once for no reason they can act on.
 test("cache: a cached copy that fails its digest is refetched, not thrown", async () => {
-  // A real key from EXPECTED, so verification is the production one.
+  // A real key from EXPECTED, so the production verification path runs.
   const url = "https://dkaraush.github.io/tinyasr/models/tinylid.bin.gz";
-  const good = zlib.gzipSync(Buffer.from("the real bytes, whatever they are"));
+  const good = zlib.gzipSync(Buffer.from("bytes served by the network"));
   const stale = zlib.gzipSync(Buffer.from("bytes that do not match the table"));
 
   const store = new Map([[url, stale]]); // the cache serves the BAD copy
@@ -427,16 +427,14 @@ test("cache: a cached copy that fails its digest is refetched, not thrown", asyn
   );
 
   const D = window.__notabeneDictate;
-  // EXPECTED still holds the real digest, so the stale cached bytes fail; the
-  // path under test is the fall-through. Point the table at our good bytes so
-  // the refetch can succeed, without touching anything else.
+  // Weaken the expected digest for this URL past any possible match, so BOTH the
+  // stale cached copy and the refetched bytes fail verification. That keeps the
+  // assertion honest: the network can only have been reached by the fall-through
+  // we are testing, not by a refetch that quietly succeeded.
   D.__test.EXPECTED["models/tinylid.bin.gz"] = {
     size: good.byteLength,
-    sha256: D.__test.sha256hex(good),
+    sha256: "0".repeat(64),
   };
-  // The cached copy must fail: give it a different expected digest than the one
-  // we just planted, by checking it against the real table first.
-  D.__test.EXPECTED["models/tinylid.bin.gz"].sha256 = "0".repeat(64);
 
   await assert.rejects(
     () => D.__test.fetchMaybeGz(url),
