@@ -263,17 +263,22 @@ element boundaries** (inside `<code>` to inside `<strong>`) and check the clipbo
 - **`docs/demo.mp4`** is `record.py` driving a real Chromium at `architecture.html` with
   `--use-file-for-fake-audio-capture=<16 kHz mono wav>` (the clip padded with 8 s of silence so the
   capture device does not replay it). The shipped cut is **22.71 s at 720x450**, built by
-  `/tmp/nbcast/build10.py` — machine stills for the terminal, the recorded webm for the page, and three
+  `/tmp/nbcast/build12.py` — machine stills for the terminal, the recorded webm for the page, and three
   burned-in step captions (cap1/2/3.png) over every frame, one per phase of the loop:
   `tui_ask`/`tui_ask_off` blink (0.6 s) → `typ_00..25` type `/notabene architecture.md` one glyph per
   frame, a key tick each → **`think_00..05` the agent working after Enter: reading
-  `skills/notabene/SKILL.md`, rendering, opening the page** → webm 0.9-2.8 page + selection → 3.0-5.2
+  `skills/notabene/SKILL.md`, rendering, opening the page** → webm 0.9-3.0 page + selection → 3.0-5.2
   the pill and composer → **5.4-6.7 the speech model downloading 10%→100%** → **6.79-8.08 "Starting
   the model"** → **a 0.5 s armed pause on `composer_open.png`: mic red, note box empty, nothing
-  happening** → **voice starts 8.58**, text **one full second behind it at 9.58** → a 0.88 s hold for
-  the pause between sentences → sentence two 12.43-13.54 → a still of the settled transcript →
-  15.42-16.5 Add note → 16.5-17.5 Copy and the toast → `tui_wait` holding on an **empty command line**
-  → `tui_after` with the copied block pasted into that prompt.
+  happening** → **voice starts 10.08**, text **one full second behind it at 11.12** → a 0.88 s hold for
+  the pause between sentences → sentence two 15.00-16.04 → a still of the settled transcript →
+  17.71 Add note → the margin note renders 17.75 → 18.4 Copy and the toast → `tui_wait` holding on an
+  **empty command line** → `tui_after` with the copied block pasted into that prompt.
+- **The captions change on the phase they name, not near it.** cap2 flips at **4.17**, the frame the
+  page replaces the terminal; cap3 flips at **17.75**, the frame the note card renders in the margin
+  (measured at webm 18.25, one frame of tolerance). A caption stamped per SEGMENT is only aligned if
+  its segment boundary IS the phase boundary, so both edges are separate segments, not caption swaps
+  mid-clip.
 - **The order is the point, and the build asserts it.** The download finishes before the mic is armed;
   the armed pause is exactly half a second on a still frame with an empty note box; only then does the
   voice start, and the transcript trails it by a measured **1.0 s** (text1 11.12 against speech1
@@ -283,7 +288,7 @@ element boundaries** (inside `<code>` to inside `<strong>`) and check the clipbo
   typing; every other sound is synthesized and placed on events measured off the webm by frame-diff,
   never guessed: 26 quiet key ticks plus a Return on the typed command, a tick as the page opens, the
   pill, the composer opening, Add note, Copy, and the paste into the empty prompt last. Audio is mixed
-  in Python (`build10.py` writes `mix10.wav`) rather than an ffmpeg graph, because `adelay` on absolute
+  in Python (`build12.py` writes `mix12.wav`) rather than an ffmpeg graph, because `adelay` on absolute
   output times is where the earlier takes drifted. `docs/demo.gif` is the same timeline at 640 px /
   12 fps, silent — gif has no audio track, so the captions carry the three steps above the fold there.
 
