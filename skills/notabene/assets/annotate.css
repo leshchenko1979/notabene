@@ -96,15 +96,15 @@ mark.anno-pending { background: var(--anno-pending); box-shadow: inset 0 -2px 0 
   outline: 0; border-color: var(--anno-link); box-shadow: 0 0 0 3px var(--anno-sel);
 }
 .anno-composer-foot {
-  display: flex; align-items: center; justify-content: flex-start; gap: 8px;
-  /* wrap whole cells instead of squeezing the hint: the phrase must never
-     break mid-sentence (see .anno-hint) and the row must stay readable */
-  flex-wrap: wrap; row-gap: 6px;
+  display: flex; flex-direction: column; gap: 6px;
   margin-top: 9px; padding-top: .55em; border-top: 1px solid var(--anno-border);
 }
-/* Cancel/Add note stay hard right on whichever row they land on — the auto
-   margin does it even when they are alone on a wrapped second row. */
-.anno-composer-foot > span:last-child { margin-left: auto; }
+/* The action row: right-aligned, and the whole cell wraps rather than squeezing
+   a label — the hint has its own row now, so this one can wrap freely. */
+.anno-foot-acts {
+  display: flex; align-items: center; justify-content: flex-end; gap: 8px;
+  flex-wrap: wrap; row-gap: 6px;
+}
 .anno-mic {
   display: inline-flex; align-items: center; gap: .4em;
 }
@@ -130,7 +130,10 @@ mark.anno-pending { background: var(--anno-pending); box-shadow: inset 0 -2px 0 
   display: block; height: 100%; width: 0; background: var(--anno-accent);
   transition: width .15s linear;
 }
-.anno-hint { color: var(--anno-faint); font-size: .72em; white-space: nowrap; }
+.anno-hint {
+  color: var(--anno-faint); font-size: .72em; white-space: nowrap;
+  text-align: right;
+}
 .anno-btn {
   padding: .34em .8em; color: var(--anno-fg); background: transparent;
   border: 1px solid transparent; border-radius: 6px;

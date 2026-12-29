@@ -634,14 +634,20 @@
       '<span class="anno-dl-text" data-dl-text></span>' +
       '<span class="anno-dl-track"><span class="anno-dl-fill" data-dl-fill></span></span>' +
       '</div><div class="anno-composer-foot">' +
+      // Two rows: the actions on top, the hint under them. The DOM order is the
+      // visual order, so Cancel sits left of Dictate/Stop and Add note right —
+      // no flex `order` juggling to keep in sync with the CSS.
+      '<div class="anno-foot-acts">' +
+      '<button class="anno-btn" data-cancel>Cancel</button>' +
       '<span class="anno-mic-wrap">' +
       '<button class="anno-btn anno-mic" data-mic type="button" data-state="idle"' +
       ' title="Dictate this note (recognised on this device)">' +
       '<span class="anno-mic-dot"></span><span data-mic-label>Dictate</span></button>' +
       '<button class="anno-btn" data-mic-stop type="button" hidden>Stop</button></span>' +
-      '<span class="anno-hint">' + mod + "↵ to save · Esc to cancel</span>" +
-      '<span><button class="anno-btn" data-cancel>Cancel</button>' +
-      '<button class="anno-btn anno-btn-primary" data-save disabled>Add note</button></span></div>';
+      '<button class="anno-btn anno-btn-primary" data-save disabled>Add note</button>' +
+      '</div>' +
+      '<div class="anno-hint">' + mod + "↵ to save · Esc to cancel</div>" +
+      '</div>';
     if (quote) el.querySelector(".anno-composer-quote").textContent = quote;
 
     document.body.append(el);
