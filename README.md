@@ -117,7 +117,7 @@ needs the network unless you pass `--inline-js-css`.
   under no heading at all is emitted as `(no section)`. The whole UI follows
   `prefers-color-scheme`.
 
-[![Annotate a document, then paste the notes into your agent](docs/demo-poster.png)](docs/demo.mp4)
+[![Annotate a document, then paste the notes into your agent](docs/demo-poster.webp)](docs/demo.mp4)
 
 *31-second [video](docs/demo.mp4), captioned, with the real microphone clip. Four steps: it opens on
 the struggle — the same request typed by hand, mistyped, erased — then **1** ask the skill for the
