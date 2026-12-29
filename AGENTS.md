@@ -259,7 +259,10 @@ element boundaries** (inside `<code>` to inside `<strong>`) and check the clipbo
   --use-file-for-fake-audio-capture=/tmp/note.wav` (16 kHz mono); the default fake device emits a sine
   tone and the recognizer correctly answers **"Heard nothing"**.
 - **Screenshots**: `sed 's/(prefers-color-scheme: dark)/(min-width: 0px)/g' demo.html > demo-dark.html`
-  forces the dark palette; the screenshots and gif in `docs/` predate dictation.
+  forces the dark palette.
+- **`docs/demo.gif`** is `record.py` driving a real Chromium at `architecture.html` with
+  `--use-file-for-fake-audio-capture=<16 kHz mono wav>` (the clip padded with 8 s of silence so the
+  capture device does not replay it), trimmed and encoded to 800 px / 10 fps.
 
 ## Deliberately not built
 

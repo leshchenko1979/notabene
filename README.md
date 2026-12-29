@@ -115,12 +115,12 @@ needs the network unless you pass `--inline-js-css`.
   the top of this file. The header names the file by its path relative to where you ran `nb`
   (absolute if the file was outside it), so the agent knows exactly which file to act on. A note
   under no heading at all is emitted as `(no section)`. The whole UI follows
-  `prefers-color-scheme` — see `docs/annotated-dark.png`.
+  `prefers-color-scheme`.
 
 ![Annotating a document and copying the notes](docs/demo.gif)
 
-*The shots in `docs/` — including this gif — predate dictation, so they show neither the mic button
-nor the panel in its current form.*
+*Type or dictate a note on the selection, save it, then **Copy for agent** — the screencast is a real
+page driven by a real microphone clip. [Higher-fidelity mp4](docs/demo.mp4).*
 
 ## Persistence
 
