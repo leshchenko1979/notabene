@@ -120,7 +120,8 @@ needs the network unless you pass `--inline-js-css`.
 ![Annotating a document and copying the notes](docs/demo.gif)
 
 *Type or dictate a note on the selection, save it, then **Copy for agent** — the screencast is a real
-page driven by a real microphone clip. [Higher-fidelity mp4](docs/demo.mp4).*
+page driven by a real microphone clip. The [mp4](docs/demo.mp4) is smaller, sharper and carries the
+audio; the gif above is silent.*
 
 ## Persistence
 

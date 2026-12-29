@@ -260,9 +260,13 @@ element boundaries** (inside `<code>` to inside `<strong>`) and check the clipbo
   tone and the recognizer correctly answers **"Heard nothing"**.
 - **Screenshots**: `sed 's/(prefers-color-scheme: dark)/(min-width: 0px)/g' demo.html > demo-dark.html`
   forces the dark palette.
-- **`docs/demo.gif`** is `record.py` driving a real Chromium at `architecture.html` with
+- **`docs/demo.mp4`** is `record.py` driving a real Chromium at `architecture.html` with
   `--use-file-for-fake-audio-capture=<16 kHz mono wav>` (the clip padded with 8 s of silence so the
-  capture device does not replay it), trimmed and encoded to 800 px / 10 fps.
+  capture device does not replay it), trimmed to 0.9:6.0 + 10.6:20.66 (the model-download gap is cut)
+  and scaled to 720x450. The track is **composed, not captured** — WebM recording carries no audio: the
+  mic clip plays over the composer (4.0-9.66), and three synthesized clicks sit on the real button
+  events (Comment pill 3.66, Add note 12.71, Copy for agent 13.77). `docs/demo.gif` is the same
+  timeline at 640 px / 10 fps.
 
 ## Deliberately not built
 
