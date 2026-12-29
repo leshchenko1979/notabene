@@ -16,13 +16,21 @@ The copy button quotes the text, never line numbers, because the agent
 rewrites the file and line numbers drift:
 
 ```
-Feedback on README.md:
+Feedback on README.md (2 notes)
 
-1. "no server, no browser extension"
-   → mention that the CDN is the only network call, and that nothing works offline
-2. "Notes are keyed to the document's content hash"
-   → say what happens to notes after the agent edits the file
+1. § What the page downloads
+   > "no server, no browser extension"
+   Mention that the CDN is the only network call, and that --inline-js-css
+   is what removes it.
+
+2. § Annotating
+   > "Notes are keyed to the document's content hash"
+   Say what happens to the notes after the agent edits the file.
 ```
+
+The header carries the file path and the note count, each note names the section it came
+from, and the quoted text sits under it as a `>` line. A note left under no heading reads
+`(no section)`.
 
 ## Markdown renders the way the source intended
 
