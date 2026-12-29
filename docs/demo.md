@@ -48,7 +48,7 @@ Inline code like `--out /tmp/page.html`, **bold**, *italic*, and a
 ```sh
 git clone https://github.com/leshchenko1979/notabene && cd notabene
 mkdir -p ~/.local/bin
-ln -sf "$PWD/render.py" ~/.local/bin/nb
+ln -sf "$PWD/skills/notabene/scripts/render.py" ~/.local/bin/nb
 nb README.md
 ```
 

@@ -11,14 +11,15 @@ install. Select text on that page, write or dictate a note, press **Copy for age
 ```sh
 git clone https://github.com/leshchenko1979/notabene && cd notabene
 mkdir -p ~/.local/bin
-ln -sf "$PWD/render.py" ~/.local/bin/nb
+ln -sf "$PWD/skills/notabene/scripts/render.py" ~/.local/bin/nb
 nb README.md
 ```
 
 That needs `~/.local/bin` on your `PATH` (stock macOS does not add it) and Python 3.7+ — nothing
-else. A bare clone works as-is; the four asset files beside `render.py` must stay beside it. On
-Windows symlinks are awkward: run `python render.py README.md` from the checkout instead; the CLI
-picks the right browser launcher (`open` / `start` / `xdg-open`).
+else. A bare clone works as-is; the five asset files in `skills/notabene/assets/` must stay there,
+since the script reads them from `../assets` relative to itself. On
+Windows symlinks are awkward: run `python skills/notabene/scripts/render.py README.md` from the
+checkout instead; the CLI picks the right browser launcher (`open` / `start` / `xdg-open`).
 
 Open a note on any selection, then press **Copy** in the side panel. **This is what your agent
 receives:**
@@ -72,9 +73,10 @@ other CDN asset:
 
 **The tool's own four assets are fetched too, and are not pinned.** `styles.css`, `annotate.css`,
 `annotate.js` and `tinyasr-client.js` are linked from
-`https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/` by default — `@main`, which jsDelivr
-caches for 12 hours, with no `integrity` hash anywhere in the generated page. Set
-`NOTABENE_ASSET_BASE` to a tag or commit sha to pin them; that is the mitigation, not a knob.
+`https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/skills/notabene/assets/` by default —
+`@main`, which jsDelivr caches for 12 hours, with no `integrity` hash anywhere in the generated
+page. Set `NOTABENE_ASSET_BASE` to a tag or commit sha — the full asset directory URL, since the
+override replaces the base wholesale — to pin them; that is the mitigation, not a knob.
 `--inline-js-css` inlines all four instead, leaving only the parser tags.
 
 **Dictation is the expensive download, and it is not fetched at open.** The 33 MB model and the
@@ -180,18 +182,18 @@ the page lands in a temp dir, that image will then be broken.
 
 | File | What it is |
 | --- | --- |
-| `render.py` | CLI entry: reads + hashes the markdown, inlines local images, emits the page whose boot script parses the markdown from the CDN, opens the browser |
-| `styles.css` | Notion-inspired document styling, light + dark |
-| `annotate.css` | Client-side annotation layer styling |
-| `annotate.js` | Client-side annotation layer (notes, copy, composer, selection pill) |
-| `pageBoot.js` | Page-side markdown parser boot (marked + highlight.js from the CDN, raw-markdown fallback) |
-| `tinyasr-client.js` | On-device dictation — the recognizer behind the Dictate button, linked from the CDN like the rest of the layer |
+| `skills/notabene/scripts/render.py` | CLI entry: reads + hashes the markdown, inlines local images, emits the page whose boot script parses the markdown from the CDN, opens the browser |
+| `skills/notabene/assets/styles.css` | Notion-inspired document styling, light + dark |
+| `skills/notabene/assets/annotate.css` | Client-side annotation layer styling |
+| `skills/notabene/assets/annotate.js` | Client-side annotation layer (notes, copy, composer, selection pill) |
+| `skills/notabene/assets/pageBoot.js` | Page-side markdown parser boot (marked + highlight.js from the CDN, raw-markdown fallback) |
+| `skills/notabene/assets/tinyasr-client.js` | On-device dictation — the recognizer behind the Dictate button, linked from the CDN like the rest of the layer |
 | `docs/demo.md` | Source of the live demo page (`docs/index.html`, served by GitHub Pages) |
-| `skills/notabene/` | Agent skill — the render → annotate → apply loop as an installable `SKILL.md` |
+| `skills/notabene/SKILL.md` | Agent skill — the render → annotate → apply loop as an installable `SKILL.md` |
 
-The four assets beside `render.py` must stay with it: the script reads them from its own directory
-at startup, so a `render.py` copied out on its own exits with an error before it parses any
-arguments.
+The five assets in `skills/notabene/assets/` must stay there: the script reads them from `../assets`
+relative to itself at startup, so a `render.py` copied out on its own exits with an error before it
+parses any arguments.
 
 ## Install
 

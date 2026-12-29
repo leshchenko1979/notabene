@@ -27,7 +27,7 @@ If `nb` is missing, install once — Python 3 stdlib, nothing to `pip` or `npm`
 
 ```sh
 git clone https://github.com/leshchenko1979/notabene && cd notabene
-ln -s "$PWD/render.py" ~/.local/bin/nb
+ln -sf "$PWD/skills/notabene/scripts/render.py" ~/.local/bin/nb
 ```
 
 ## Hand it over

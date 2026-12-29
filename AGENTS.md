@@ -36,15 +36,15 @@ the CDN serves `max-age=600` and revalidates (`304`).
 
 | File | Role |
 | --- | --- |
-| `render.py` | CLI entry: reads + hashes the markdown, resolves `_display_path`, inlines local images into a lookup map, emits the page whose boot script parses the markdown, opens the browser. |
-| `styles.css` | Document styling, light + dark via `prefers-color-scheme`. |
-| `annotate.css` | Client annotation layer styling, and the `--anno-*` token set. |
-| `annotate.js` | Client annotation layer — plain classic-script IIFE; linked by default, inlined only under `--inline-js-css`. |
-| `pageBoot.js` | Parser boot: defines `window.__notabenePageBoot(md, images)`, parses with marked + highlight.js from the CDN, falls back to `<pre class="notabene-raw">`. |
-| `tinyasr-client.js` | On-device dictation — a classic script whose last line is `window.__notabeneDictate = dictate;`. |
+| `skills/notabene/scripts/render.py` | CLI entry: reads + hashes the markdown, resolves `_display_path`, inlines local images into a lookup map, emits the page whose boot script parses the markdown, opens the browser. |
+| `skills/notabene/assets/styles.css` | Document styling, light + dark via `prefers-color-scheme`. |
+| `skills/notabene/assets/annotate.css` | Client annotation layer styling, and the `--anno-*` token set. |
+| `skills/notabene/assets/annotate.js` | Client annotation layer — plain classic-script IIFE; linked by default, inlined only under `--inline-js-css`. |
+| `skills/notabene/assets/pageBoot.js` | Parser boot: defines `window.__notabenePageBoot(md, images)`, parses with marked + highlight.js from the CDN, falls back to `<pre class="notabene-raw">`. |
+| `skills/notabene/assets/tinyasr-client.js` | On-device dictation — a classic script whose last line is `window.__notabeneDictate = dictate;`. |
 | `skills/notabene/SKILL.md` | The render → annotate → apply loop as an installable agent skill. |
 
-**The five assets must stay siblings of `render.py`.** `SCRIPT_DIR =
+**The five assets live in `../assets` relative to the script and must stay there.** `SCRIPT_DIR =
 os.path.dirname(os.path.realpath(__file__))` (`render.py:25`); assets are read at import time
 (`_read_asset`, `:32-40`, called `:52-55`), so copying `render.py` alone exits 1 before argument
 parsing. Keep `render.py` executable — a symlink to it breaks without the bit. `tinyasr-client.js` is
@@ -240,7 +240,7 @@ escaping — in ~0.05 s, stdlib only. Browser behaviour has no unit tests: drive
 selection/Range handling is where bugs live. Playwright **blocks `file://`**, so serve over http:
 
 ```sh
-python3 render.py README.md --no-open --out demo.html
+python3 skills/notabene/scripts/render.py README.md --no-open --out demo.html
 python3 -m http.server 8731     # then drive http://localhost:8731/demo.html
 ```
 
