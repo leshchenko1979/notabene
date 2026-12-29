@@ -45,29 +45,32 @@ the CDN serves `max-age=600` and revalidates (`304`).
 | `skills/notabene/SKILL.md` | The render → annotate → apply loop as an installable agent skill. |
 
 **The five assets live in `../assets` relative to the script and must stay there.** `SCRIPT_DIR =
-os.path.dirname(os.path.realpath(__file__))` (`render.py:25`); assets are read at import time
-(`_read_asset`, `:32-40`, called `:52-55`), so copying `render.py` alone exits 1 before argument
-parsing. Keep `render.py` executable — a symlink to it breaks without the bit. `tinyasr-client.js` is
-the one asset allowed to be missing: `_read_asset_or_empty` (`:42`) returns `""` plus a warning. Under
+os.path.dirname(os.path.realpath(__file__))` (`render.py:26`) and `ASSET_DIR =
+os.path.join(os.path.dirname(SCRIPT_DIR), "assets")` (`:27`) are the two anchors; every asset read
+goes through `_asset_path` (`:30`). Assets are read at import time (`_read_asset`, `:34-42`, called
+`:54-57`), so copying `render.py` out on its own exits 1 before argument parsing. Keep `render.py`
+executable — a symlink to it breaks without the bit. `tinyasr-client.js` is
+the one asset allowed to be missing: `_read_asset_or_empty` (`:44`) returns `""` plus a warning. Under
 `--inline-js-css` the assets go in as **text**: none may contain a literal `</script>` (or `<!--`),
 none can close over module scope, none may be an ES module (see Landmines).
 
 ## The page: built in `render.py`, parsed in the browser
 
-**Four pinned, blocking CDN tags — do not bump one casually.** `CDN` (`render.py:299-304`), emitted as
-plain `<script src>` (`:468-471`): `marked@15.0.12` → `window.marked` / class `marked.Marked`;
+**Four pinned, blocking CDN tags — do not bump one casually.** `CDN` (`render.py:303-308`), emitted as
+plain `<script src>` (`:472-475`): `marked@15.0.12` → `window.marked` / class `marked.Marked`;
 `@highlightjs/cdn-assets@11.13.0` → `window.hljs`; `marked-highlight@2.2.4` →
 `window.markedHighlight.markedHighlight`; `marked-gfm-heading-id@4.1.5` →
 `window.markedGfmHeadingId.gfmHeadingId`. `@highlightjs/cdn-assets` is the only working browser build
 of hljs — `highlight.js@11/lib/common.min.js` is broken Terser output full of `require("./core")`.
 
 **Boot and its call share one inline script** — `render.py` emits `PAGE_BOOT` with
-`window.__notabenePageBoot(mdJs, imgJs);` appended in the same tag (`:437`); no `async`/`defer`, so
+`window.__notabenePageBoot(mdJs, imgJs);` appended in the same tag (`:441`); no `async`/`defer`, so
 order is parsing order and the article must be populated before `annotate.js` runs.
 
 **The page's own four assets are linked, not inlined, by default** — `styles.css`, `annotate.css`,
-`annotate.js`, `tinyasr-client.js` as `<link>`/`<script src>` at `ASSET_BASE` (`:441-445`, `:454-456`;
-html mode `:420-423`), default `https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/` (`:68-70`),
+`annotate.js`, `tinyasr-client.js` as `<link>`/`<script src>` at `ASSET_BASE` (`:445-449`, `:458-460`;
+html mode `:424-427`), default
+`https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/skills/notabene/assets/` (`:72-74`),
 overridable with `NOTABENE_ASSET_BASE` (a tag or sha pins; jsDelivr caches `@main` 12 h). **No
 `integrity` attribute exists anywhere in `render.py`**, so an unpinned page runs whatever `main` holds.
 `--inline-js-css` inlines them as text — the offline/`file://` mode, and the one that makes the
@@ -84,18 +87,18 @@ dumps the raw markdown into `<pre class="notabene-raw">` (`pageBoot.js:49-55`). 
 layer is itself a jsDelivr request, so a fully offline page is unannotatable — that is `--inline-js-css`.
 
 **The markdown source and image map are JSON literals** with `<` rewritten to `\u003c` (`_js_json`,
-`render.py:74`) — never a `<script type="text/markdown">` block, which a `</script>` would break.
+`render.py:78`) — never a `<script type="text/markdown">` block, which a `</script>` would break.
 
 **The image map is keyed by the href as marked reports it, not as the markdown spells it.**
-`scan_image_hrefs` / `image_map` (`:182`, `:281`) skip fences and code spans, inline each local file to
-a `data:` URI (missing and >20 MB get a stderr note, `:126-133`) and pass `{href: dataUri}`.
-**`norm_href`** (`:144`) masks only `<…>` and backslash escapes — not marked's full normalisation — so
+`scan_image_hrefs` / `image_map` (`:186`, `:285`) skip fences and code spans, inline each local file to
+a `data:` URI (missing and >20 MB get a stderr note, `:130-137`) and pass `{href: dataUri}`.
+**`norm_href`** (`:148`) masks only `<…>` and backslash escapes — not marked's full normalisation — so
 a key mismatch fails silently as a pass-through.
 
 **`--no-annotate` keeps the CDN + boot** and drops only the annotation layer; in html mode with no
-`--out` nothing is written at all and the original file is opened in place (`:477-479`). Otherwise
+`--out` nothing is written at all and the original file is opened in place (`:481-483`). Otherwise
 html mode is string surgery — `<meta charset="utf-8">` when none is declared, a `<base>`, a dataset
-bootstrap, the layer spliced before `</body>` (`:389-427`).
+bootstrap, the layer spliced before `</body>` (`:393-431`).
 
 **There is no HTML sanitisation anywhere.** `pageBoot.js:45` does `article.innerHTML = m.parse(md)`,
 and marked passes raw HTML straight through — a doc from someone else can run script in a page that
@@ -108,7 +111,7 @@ origin. Treat "run `nb` on a doc you did not write" as executing that doc.
 byte-identical document; a simplification may drop the UI, not the restore path. Pruning: 30 days and
 the newest **40 documents** (`MAX_AGE`/`MAX_DOCS`, `annotate.js:26-27`; enforced `:343-348`).
 
-**The copy header's path is one the agent can act on.** `_display_path` (`render.py:313`) returns a
+**The copy header's path is one the agent can act on.** `_display_path` (`render.py:317`) returns a
 tuple, relative to the `nb` cwd and absolute when the file is outside it — so images must be `data:`
 URIs: the page lands in a temp dir where relative paths would dangle.
 
@@ -213,8 +216,8 @@ fault, `NotAllowed|Permission|denied|NotFound|…` the mic's), and a third label
 the final-callback error path (`:752`), flashed at `:753`.
 
 **A `--out` with no usable path falls back to a temp dir.** `--out` at the end of the argv, or followed
-by another flag, is ignored (`render.py:342-344` — the next token must not start with `--`) and the
-render lands in `tempfile.mkdtemp(prefix="nb-")` (`:485`); `tests/test_render.py::
+by another flag, is ignored (`render.py:346-348` — the next token must not start with `--`) and the
+render lands in `tempfile.mkdtemp(prefix="nb-")` (`:489`); `tests/test_render.py::
 test_out_followed_by_a_flag_does_not_swallow_the_flag` guards it.
 
 ## When you change notabene itself
