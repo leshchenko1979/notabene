@@ -262,28 +262,30 @@ element boundaries** (inside `<code>` to inside `<strong>`) and check the clipbo
   forces the dark palette.
 - **`docs/demo.mp4`** is `record.py` driving a real Chromium at `architecture.html` with
   `--use-file-for-fake-audio-capture=<16 kHz mono wav>` (the clip padded with 8 s of silence so the
-  capture device does not replay it). The shipped cut is **21.17 s at 720x450**, built by
-  `/tmp/nbcast/build9.py` — machine stills for the terminal, the recorded webm for the page, and three
+  capture device does not replay it). The shipped cut is **22.71 s at 720x450**, built by
+  `/tmp/nbcast/build10.py` — machine stills for the terminal, the recorded webm for the page, and three
   burned-in step captions (cap1/2/3.png) over every frame, one per phase of the loop:
   `tui_ask`/`tui_ask_off` blink (0.6 s) → `typ_00..25` type `/notabene architecture.md` one glyph per
-  frame → webm 0.9-2.8 page + selection → 3.0-5.2 the pill and composer → **5.4-6.7 the speech model
-  downloading 10%→100%** → **6.79-8.08 "Starting the model"** → **a 0.5 s armed pause on
-  `composer_open.png`: mic red, note box empty, nothing happening** → **voice starts 8.58**, text
-  **one full second behind it at 9.58** → a 0.88 s hold for the pause between sentences → sentence two
-  12.43-13.54 → a still of the settled transcript → 15.42-16.5 Add note → 16.5-17.5 Copy and the toast
-  → `tui_wait` holding on the empty prompt → `tui_after` with the pasted `Feedback on …` block.
+  frame, a key tick each → **`think_00..05` the agent working after Enter: reading
+  `skills/notabene/SKILL.md`, rendering, opening the page** → webm 0.9-2.8 page + selection → 3.0-5.2
+  the pill and composer → **5.4-6.7 the speech model downloading 10%→100%** → **6.79-8.08 "Starting
+  the model"** → **a 0.5 s armed pause on `composer_open.png`: mic red, note box empty, nothing
+  happening** → **voice starts 8.58**, text **one full second behind it at 9.58** → a 0.88 s hold for
+  the pause between sentences → sentence two 12.43-13.54 → a still of the settled transcript →
+  15.42-16.5 Add note → 16.5-17.5 Copy and the toast → `tui_wait` holding on an **empty command line**
+  → `tui_after` with the copied block pasted into that prompt.
 - **The order is the point, and the build asserts it.** The download finishes before the mic is armed;
   the armed pause is exactly half a second on a still frame with an empty note box; only then does the
-  voice start, and the transcript trails it by a measured **1.0 s** (text1 9.58 against speech1 8.63;
-  text2 13.46 against speech2 12.46) rather than running ahead of it.
+  voice start, and the transcript trails it by a measured **1.0 s** (text1 11.12 against speech1
+  10.13; text2 15.00 against speech2 13.96) rather than running ahead of it.
 - **The track is composed, not captured** — WebM recording carries no audio. The mic clip is the real
   recording, its 0.30 s lead-in trimmed so its first word lands a second before the text starts
   typing; every other sound is synthesized and placed on events measured off the webm by frame-diff,
-  never guessed: 26 quiet key ticks plus a Return on the typed command, the pill 4.72, the composer
-  opening 5.33, Add note 16.17, Copy 17.22, the paste 17.8. Audio is mixed in Python (`build9.py`
-  writes `mix9.wav`) rather than an ffmpeg graph, because `adelay` on absolute output times is where
-  the earlier takes drifted. `docs/demo.gif` is the same timeline at 640 px / 12 fps, silent — gif has
-  no audio track, so the captions carry the three steps above the fold there.
+  never guessed: 26 quiet key ticks plus a Return on the typed command, a tick as the page opens, the
+  pill, the composer opening, Add note, Copy, and the paste into the empty prompt last. Audio is mixed
+  in Python (`build10.py` writes `mix10.wav`) rather than an ffmpeg graph, because `adelay` on absolute
+  output times is where the earlier takes drifted. `docs/demo.gif` is the same timeline at 640 px /
+  12 fps, silent — gif has no audio track, so the captions carry the three steps above the fold there.
 
 ## Deliberately not built
 
