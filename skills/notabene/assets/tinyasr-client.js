@@ -38,6 +38,21 @@ const LANGS = CFG.langs || ["en", "ru", "uk"];
 // CFG.auto === false turns detection off without naming one.
 const AUTO = CFG.auto !== false && !CFG.lang;
 const LANG0 = CFG.lang || "en";
+// The last CONFIRMED language, remembered per document and used only as the
+// language the next recording STARTS in. It is a hint, never a lock: auto-detect
+// still runs, so an utterance in the other language switches back on its own —
+// which is what makes alternating between languages work. Not written when the
+// pin is explicit (`CFG.lang`), and never written by the unsure fallback.
+const LANGKEY = "notabene.lang";
+function savedLang() {
+  if (CFG.lang) return CFG.lang;
+  try { return localStorage.getItem(LANGKEY) || LANG0; }
+  catch (e) { return LANG0; } // storage disabled: behave as before
+}
+function saveLang(l) {
+  if (CFG.lang) return;
+  try { localStorage.setItem(LANGKEY, l); } catch (e) { /* nothing to do */ }
+}
 // Detect once the speech heard so far (pauses not counted) is this long, and
 // take the top language when it is this sure. Later checks hear more and can
 // still correct an earlier verdict.
@@ -265,10 +280,44 @@ let lidWasm = null; // a private copy of the wasm for the tinylid worker
 let lid = null, lidLangs = null, lidLoading = null, lidSeq = 0;
 const lidWait = {};
 
-// Reads `url` to completion, reporting byte progress when it can be observed
-// (needs Content-Length — the CDN sends it). Gzip bodies are sniffed and
-// inflated afterwards, so `done` counts WIRE bytes, not the inflated size.
+// The engine, VAD and models are 30+ MB and identical on every open. An HTTP
+// cache entry that size is revalidated or evicted, so each `nb` call used to
+// download them again; CacheStorage is not, and it survives across opens of
+// different rendered files (one `file://` origin) in the user's own profile.
+const CACHE = "nb-assets-v1";
+const HAVE_CACHE = typeof caches !== "undefined";
+
+async function fromCache(url) {
+  if (!HAVE_CACHE) return null;
+  try {
+    const c = await caches.open(CACHE);
+    const hit = await c.match(url);
+    return hit ? await hit.arrayBuffer() : null;
+  } catch (e) { return null; } // an opaque or read-only store: just download it
+}
+
+async function toCache(url, buf) {
+  if (!HAVE_CACHE) return;
+  try {
+    const c = await caches.open(CACHE);
+    await c.put(url, new Response(buf));
+  } catch (e) { /* out of quota: the next open downloads again, nothing breaks */ }
+}
+
+/** Sniff the gzip magic and inflate, so callers see plain bytes either way. */
+function ungz(b) {
+  const t = new Uint8Array(b, 0, Math.min(2, b.byteLength));
+  if (t[0] !== 0x1f || t[1] !== 0x8b) return Promise.resolve(b);
+  return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+}
+
+/** Read `url` through CacheStorage; progress fires once, instantly, on a hit. */
 async function fetchMaybeGz(url, onProgress) {
+  const hit = await fromCache(url);
+  if (hit) {
+    if (onProgress) onProgress(hit.byteLength, hit.byteLength);
+    return ungz(hit);
+  }
   const r = await fetch(url);
   if (!r.ok) throw new Error(url.replace(CDN, "tinyasr") + ": HTTP " + r.status);
   const total = Number(r.headers.get("content-length")) || 0;
@@ -289,9 +338,8 @@ async function fetchMaybeGz(url, onProgress) {
   } else {
     b = await r.arrayBuffer();
   }
-  const t = new Uint8Array(b, 0, Math.min(2, b.byteLength));
-  if (t[0] !== 0x1f || t[1] !== 0x8b) return b;
-  return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+  await toCache(url, b);
+  return ungz(b);
 }
 
 // State messages are objects: { phase, text, done?, total? }. `phase` is
@@ -388,10 +436,7 @@ function boot() {
   booting = (async () => {
     say({ phase: "engine", text: "Loading the speech engine…" });
     const [wasm, vad, para] = await Promise.all([
-      fetch(WASM_URL).then((r) => {
-        if (!r.ok) throw new Error("speech engine: HTTP " + r.status);
-        return r.arrayBuffer();
-      }),
+      fetchMaybeGz(WASM_URL), // not gzipped: the sniffer passes it through
       fetchMaybeGz(VAD_URL),
       fetchMaybeGz(PARA_URL).catch(() => null),
     ]);
@@ -496,7 +541,7 @@ async function listen(lang, onText) {
 
   const L = {
     id: ++liveSeq,
-    lang: lang || LANG0, // the running language: tinylid may switch it
+    lang: lang || savedLang(), // the running language: tinylid may switch it
     rec: [], // every 16 kHz chunk heard, so a switch can replay the utterance
     step: 0, // next LID_AT threshold, by speech heard
     busy: false, // a verdict is in flight
@@ -593,9 +638,10 @@ async function listen(lang, onText) {
       L.step++;
       if (!r.sure) return;
       if (!LANGS.includes(r.lang)) return; // the model cannot decode it: stay put
-      if (r.lang === L.lang) { L.confirmed = true; return; }
+      if (r.lang === L.lang) { L.confirmed = true; saveLang(r.lang); return; }
       if (L.confirmed && r.p < LID_SURE) return;
       L.confirmed = true;
+      saveLang(r.lang);
       switchLang(r.lang);
     }).catch(() => { L.busy = false; });
   }
@@ -616,8 +662,9 @@ async function listen(lang, onText) {
     const r = await verdict(x, sec, 0.6);
     if (!r) return;
     if (r.sure) {
-      if (!LANGS.includes(r.lang) || r.lang === L.lang) return;
+      if (!LANGS.includes(r.lang) || r.lang === L.lang) { if (LANGS.includes(r.lang)) saveLang(r.lang); return; }
       L.confirmed = true;
+      saveLang(r.lang);
       switchLang(r.lang);
       return;
     }
@@ -680,5 +727,8 @@ const dictate = {
     lang: live ? live.lang : null,
   }),
   onState: (fn) => { onState = fn; },
+  // Internals the node tests drive directly (no DOM, no worker, no network):
+  // the cache layer and the remembered language. Not used by the page.
+  __test: { CACHE, fromCache, toCache, ungz, savedLang, saveLang, LANG0 },
 };
 window.__notabeneDictate = dictate;

@@ -43,8 +43,14 @@ Feedback on docs/architecture.md (2 notes)
 
 That block is the whole product: plain markdown, quotes not line numbers, your words untouched.
 
-Verify without a browser: `python3 -m unittest discover -s tests` — stdlib only, ~0.05 s, covers
-the CLI's Python side (asset modes, the image href scanner, the JSON escaping).
+Verify without a browser:
+
+```sh
+python3 -m unittest discover -s tests   # the CLI: asset modes, href scanner, JSON escaping
+node --test 'tests/*.test.js'           # the page's pure JS: paste format, asset cache, language memory
+```
+
+The glob must be quoted — `node --test tests/` matches nothing and exits green having run no tests.
 
 ## Why this one
 

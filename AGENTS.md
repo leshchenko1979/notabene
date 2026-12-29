@@ -239,8 +239,10 @@ what was added. No generated trailers.
 ## Verifying
 
 `python3 -m unittest discover -s tests` covers the Python side — asset modes, the href scanner, the JSON
-escaping — in ~0.05 s, stdlib only. Browser behaviour has no unit tests: drive a real browser, since the
-selection/Range handling is where bugs live. Playwright **blocks `file://`**, so serve over http:
+escaping — in ~0.05 s, stdlib only. `node --test 'tests/*.test.js'` covers the pure JS: `copyfmt.test.js`
+for the pasted block's exact bytes, `client.test.js` for the dictation client's CacheStorage layer and
+remembered language (both exports under `__test`, no DOM). What has NO unit tests is browser behaviour —
+the selection/Range handling, the workers, the microphone — so drive a real browser for those. Playwright **blocks `file://`**, so serve over http:
 
 ```sh
 python3 skills/notabene/scripts/render.py README.md --no-open --out demo.html
