@@ -111,18 +111,30 @@ other CDN asset:
 | `marked-highlight@2.2.4` | wires highlight.js into marked |
 | `marked-gfm-heading-id@4.1.5` | heading `id` slugs |
 
-**The tool's own four assets are fetched too, and are not pinned.** `styles.css`, `annotate.css`,
+**The tool's own four assets are fetched too, and pinned with SRI.** `styles.css`, `annotate.css`,
 `annotate.js` and `tinyasr-client.js` are linked from
-`https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/skills/notabene/assets/` by default —
-`@main`, which jsDelivr caches for 12 hours, with no `integrity` hash anywhere in the generated
-page. Set `NOTABENE_ASSET_BASE` to a tag or commit sha — the full asset directory URL, since the
-override replaces the base wholesale — to pin them; that is the mitigation, not a knob.
-`--inline-js-css` inlines all four instead, leaving only the parser tags.
+`https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@v1.0.0/skills/notabene/assets/` — the release
+tag, not `@main` — and each `<link>` / `<script src>` carries an `integrity="sha384-…"` hash and
+`crossorigin="anonymous"`. The hash is computed at render time from the local files, which is valid
+only because jsDelivr serves the tag byte-identical to the checkout; a browser that receives
+different bytes refuses the asset instead of running it. `NOTABENE_ASSET_BASE` still overrides the
+base wholesale (include the `…/skills/notabene/assets/` path), and under an override those four
+tags deliberately ship with **no** `integrity` — your fork or local server may serve different
+bytes, and a stale hash would block them and break the page. The four npm parser tags keep their
+SRI in every mode. `--inline-js-css` inlines all four assets instead, so no external tag and no
+`integrity` exists for them, leaving only the parser tags.
 
-**Dictation comes from a second third-party origin.** The wasm, the silero VAD and the 33 MB
-weights are served from `https://dkaraush.github.io/tinyasr` (the upstream project's GitHub Pages),
-not from jsDelivr — so a page you dictate on talks to two third parties, not one. None of it is
-pinned by this repo and none of it carries an `integrity` hash.
+**Dictation comes from a second third-party origin, checked by sha256 in the client.** The wasm,
+the silero VAD, the language-ID blob and the 33 MB weights are served from
+`https://dkaraush.github.io/tinyasr` (the upstream project's GitHub Pages), not from jsDelivr — so a
+page you dictate on talks to two third parties, not one. None of it is browser-verified (`<script
+integrity>` cannot cover a `fetch()`), so this repo's own client does it: before any of the five
+files is loaded, its bytes are hashed with `crypto.subtle.digest("SHA-256", …)` and compared to a
+pinned digest in `tinyasr-client.js`; a mismatch throws with the file, both digests and the escape
+hatch. What that does **not** cover is interception at TLS time: a compromised origin is caught on
+the load after it changes, not before the bytes arrive. `window.NOTABENE_DICTATE = {integrity: false}`
+turns the check off (the same object as `{lang, auto}`), and a `model` the release has not pinned is
+passed through unchecked because there is nothing to compare it to.
 
 **It is also the expensive download, and it is not fetched at open.** The 33 MB model and the
 3.9 MB language-ID blob load only when dictation actually starts — on the composer's **Dictate**
@@ -239,18 +251,36 @@ the page lands in a temp dir, that image will then be broken.
 
 | File | What it is |
 | --- | --- |
-| `skills/notabene/scripts/render.py` | CLI entry: reads + hashes the markdown, inlines local images, emits the page whose boot script parses the markdown from the CDN, opens the browser |
+| `skills/notabene/scripts/render.py` | CLI entry: reads + hashes the markdown, inlines local images, emits the page whose boot script parses the markdown from the CDN (with SRI on all eight remote references), opens the browser |
+| `skills/notabene/scripts/pin.py` | Prints or `--check`s the pinned hashes: sha384 SRI for the npm parser scripts, sha256+size for the dictation assets, byte-identity of the tagged own assets |
 | `skills/notabene/assets/styles.css` | Notion-inspired document styling, light + dark |
 | `skills/notabene/assets/annotate.css` | Client-side annotation layer styling |
 | `skills/notabene/assets/annotate.js` | Client-side annotation layer (notes, copy, composer, selection pill) |
 | `skills/notabene/assets/pageBoot.js` | Page-side markdown parser boot (marked + highlight.js from the CDN, raw-markdown fallback) |
-| `skills/notabene/assets/tinyasr-client.js` | On-device dictation — the recognizer behind the Dictate button, linked from the CDN like the rest of the layer |
+| `skills/notabene/assets/tinyasr-client.js` | On-device dictation — the recognizer behind the Dictate button, linked from the CDN like the rest of the layer; verifies every fetched dictation asset by sha256 before use |
 | `docs/demo.md` | Source of the live demo page (`docs/index.html`, served by GitHub Pages) |
 | `skills/notabene/SKILL.md` | Agent skill — the render → annotate → apply loop as an installable `SKILL.md` |
 
 The five assets in `skills/notabene/assets/` must stay there: the script reads them from `../assets`
 relative to itself at startup, so a `render.py` copied out on its own exits with an error before it
 parses any arguments.
+
+## Releasing
+
+The default asset base is a tag (`v1.0.0`), not `@main`, and the render-time SRI for the tool's own
+four assets plus the sha256 table in `tinyasr-client.js` are only correct while the hashes match what
+the origins serve. Cutting a release therefore means three steps, not one:
+
+1. push the tag, then bump `PINNED_ASSET_BASE` (and so the `ASSET_BASE` default) in
+   `skills/notabene/scripts/render.py` to the new tag;
+2. run `python3 skills/notabene/scripts/pin.py` to print refreshed `INTEGRITY` (sha384, npm) and
+   `EXPECTED` (sha256 + size, dictation) entries and paste them in;
+3. run `python3 skills/notabene/scripts/pin.py --check` — it re-fetches everything and exits
+   non-zero if any hash, size, or the byte-identity of the tagged assets drifted. That is the gate.
+
+`pin.py` uses only the standard library and the same sha384/sha256 the browser computes, so there
+is no second implementation to rot. It warns (does not fail) when the tag's jsDelivr URL still 404s
+— the chicken-and-egg before a tag exists.
 
 ## Install
 
@@ -277,10 +307,12 @@ The rendered page executes any raw HTML the markdown contains — that's how mar
 docs you or your agent wrote; think twice before running `nb` on someone else's.
 
 The asset path is the other half and it is easy to miss: every page also executes eight remote
-scripts, four of them fetched from `@main` with no `integrity` hash (see *What the page downloads*
-above). Pinning via `NOTABENE_ASSET_BASE` — or `--inline-js-css` for a self-contained page — is how
-you stop depending on whatever `main` happens to hold. Records of your notes are stored under the
-page's origin in `localStorage`, readable by anything else served from that origin.
+scripts and stylesheets. All eight are pinned — the four npm parser scripts by version and SRI,
+the tool's own four by tag `v1.0.0` and SRI computed from the checkout, and the dictation origin
+by sha256 inside the client (see *What the page downloads* above). `NOTABENE_ASSET_BASE` drops SRI
+for the tool's own four when you point it somewhere else, and `--inline-js-css` removes them
+altogether. Records of your notes are stored under the page's origin in `localStorage`, readable by
+anything else served from that origin.
 
 ## Credits
 

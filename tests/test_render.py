@@ -54,8 +54,47 @@ render = _load_render()
 ANNOTATE_MARKER = "const notes = [];"
 
 DEFAULT_ASSET_BASE = (
-    "https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/skills/notabene/assets/"
+    "https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@v1.0.0/skills/notabene/assets/"
 )
+
+SRI_ATTR = ' integrity="sha384-'
+
+
+def _load_render_with_env(asset_base):
+    """Import a fresh render.py with NOTABENE_ASSET_BASE set to `asset_base`.
+
+    ASSET_BASE and ASSET_BASE_PINNED are decided at import time, so exercising
+    an override means importing the module again under that environment rather
+    than mutating the already-loaded one.
+    """
+    saved = os.environ.pop("NOTABENE_ASSET_BASE", None)
+    os.environ["NOTABENE_ASSET_BASE"] = asset_base
+    try:
+        spec = importlib.util.spec_from_file_location(
+            "notabene_render_override", RENDER_PATH
+        )
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        return module
+    finally:
+        os.environ.pop("NOTABENE_ASSET_BASE", None)
+        if saved is not None:
+            os.environ["NOTABENE_ASSET_BASE"] = saved
+
+
+def local_sri(name):
+    """The sha384 SRI token render.py computes for a local asset, by bytes."""
+    with open(os.path.join(SKILL_DIR, "assets", name), "rb") as fh:
+        return "sha384-" + base64.b64encode(hashlib.sha384(fh.read()).digest()).decode(
+            "ascii"
+        )
+
+
+def _tag(html, url):
+    """The opening tag whose src/href attribute is exactly `url`."""
+    m = re.search(r"<[^>]*\b(?:src|href)=\"" + re.escape(url) + r'"[^>]*>', html)
+    return m.group(0) if m else None
 
 ASSET_NAMES = (
     "styles.css",
@@ -415,7 +454,7 @@ class MainMarkdownTests(unittest.TestCase):
     def test_default_links_annotate_js_and_does_not_embed_it(self):
         html, stdout = self.render_md()
         self.assertIn(
-            f'<script src="{DEFAULT_ASSET_BASE}annotate.js"></script>',
+            f'<script src="{DEFAULT_ASSET_BASE}annotate.js" integrity="{local_sri("annotate.js")}" crossorigin="anonymous"></script>',
             html,
         )
         self.assertIn(f"{DEFAULT_ASSET_BASE}styles.css", html)
@@ -479,6 +518,87 @@ class MainMarkdownTests(unittest.TestCase):
         self.assertEqual(self.extract_hash(html_c), hash_b)
 
 
+class SriTests(unittest.TestCase):
+    """SRI on the eight remote references of a default markdown page.
+
+    The four npm parser tags are immutable npm paths and always carry SRI; the
+    tool's own four assets only carry it when the asset base is the pinned
+    default, because an override may serve different bytes and a stale hash
+    would BLOCK the script and drop the layer.
+    """
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+        self.md_path = os.path.join(self.dir, "note.md")
+        with open(self.md_path, "w", encoding="utf-8") as fh:
+            fh.write("# Title\n\nSome paragraph.\n")
+        self.out_path = os.path.join(self.dir, "out.html")
+
+    def render(self, module, *flags):
+        argv = ["render.py", self.md_path, "--no-open", "--out", self.out_path, *flags]
+        with captured() as (out, err):
+            rc = module.main(argv)
+        self.assertEqual(rc, 0, f"main() failed: {err.getvalue()}")
+        self.assertEqual(err.getvalue(), "")
+        with open(self.out_path, encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_default_page_has_sri_on_all_eight_remote_references(self):
+        html = self.render(render)
+        self.assertEqual(html.count('integrity="sha384-'), 8, "4 npm + 4 own")
+        self.assertEqual(html.count('crossorigin="anonymous"'), 8)
+        own = ("styles.css", "annotate.css", "annotate.js", "tinyasr-client.js")
+        for name in own:
+            with self.subTest(asset=name):
+                tag = _tag(html, f"{DEFAULT_ASSET_BASE}{name}")
+                self.assertIsNotNone(tag, f"no tag for {name}")
+                self.assertIn(f'integrity="{local_sri(name)}"', tag)
+                self.assertIn('crossorigin="anonymous"', tag)
+        for key, url in render.CDN.items():
+            with self.subTest(script=key):
+                tag = _tag(html, url)
+                self.assertIsNotNone(tag, f"no tag for {key}")
+                self.assertIn(f'integrity="{render.INTEGRITY[key]}"', tag)
+                self.assertIn('crossorigin="anonymous"', tag)
+                self.assertRegex(render.INTEGRITY[key], r"^sha384-[A-Za-z0-9+/=]{64}$")
+
+    def test_asset_base_override_drops_sri_for_the_four_assets_only(self):
+        custom = "https://example.invalid/fork/assets/"
+        mod = _load_render_with_env(custom)
+        html = self.render(mod)
+        own = ("styles.css", "annotate.css", "annotate.js", "tinyasr-client.js")
+        for name in own:
+            with self.subTest(asset=name):
+                tag = _tag(html, f"{custom}{name}")
+                self.assertIsNotNone(tag, f"no tag for {name} at the override base")
+                self.assertNotIn("integrity=", tag)
+                self.assertNotIn("crossorigin=", tag)
+        for key, url in mod.CDN.items():
+            with self.subTest(script=key):
+                tag = _tag(html, url)
+                self.assertIn(f'integrity="{mod.INTEGRITY[key]}"', tag)
+                self.assertIn('crossorigin="anonymous"', tag)
+        self.assertEqual(html.count('integrity="sha384-'), 4, "npm scripts only")
+        self.assertEqual(html.count('crossorigin="anonymous"'), 4)
+
+    def test_inline_js_css_inlines_the_four_assets_with_no_integrity(self):
+        html = self.render(render, "--inline-js-css")
+        self.assertNotIn(DEFAULT_ASSET_BASE, html)
+        self.assertNotIn("jsdelivr.net/gh/", html)
+        self.assertIn(render.ANNOTATE_JS, html)
+        self.assertIn(render.ANNOTATE_CSS, html)
+        self.assertIn(render.CSS, html)
+        self.assertIn(render.DICTATE_SRC, html)
+        for name in ("styles.css", "annotate.css", "annotate.js", "tinyasr-client.js"):
+            with self.subTest(asset=name):
+                self.assertNotIn(f"{DEFAULT_ASSET_BASE}{name}", html)
+        # only the four npm parser tags still carry integrity/crossorigin
+        self.assertEqual(html.count('integrity="sha384-'), 4)
+        self.assertEqual(html.count('crossorigin="anonymous"'), 4)
+
+
 class MainHtmlTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -513,10 +633,15 @@ class MainHtmlTests(unittest.TestCase):
 
     def test_default_injects_cdn_layer_before_body_close(self):
         html = self.render_html()
-        tag = f'<script src="{DEFAULT_ASSET_BASE}annotate.js"></script>'
+        tag = (
+            f'<script src="{DEFAULT_ASSET_BASE}annotate.js" '
+            f'integrity="{local_sri("annotate.js")}" crossorigin="anonymous"></script>'
+        )
         self.assertIn(tag, html)
         self.assertIn(
-            f'<link rel="stylesheet" href="{DEFAULT_ASSET_BASE}annotate.css">', html
+            f'<link rel="stylesheet" href="{DEFAULT_ASSET_BASE}annotate.css" '
+            f'integrity="{local_sri("annotate.css")}" crossorigin="anonymous">',
+            html,
         )
         self.assertNotIn(ANNOTATE_MARKER, html)
         self.assertNotIn(render.ANNOTATE_JS, html)
@@ -582,7 +707,10 @@ class MainHtmlTests(unittest.TestCase):
         src = "<html><head><title>bare</title></head><body><p>bare</p>\n"
         self.write_html(src)
         html = self.render_html()
-        tag = f'<script src="{DEFAULT_ASSET_BASE}annotate.js"></script>'
+        tag = (
+            f'<script src="{DEFAULT_ASSET_BASE}annotate.js" '
+            f'integrity="{local_sri("annotate.js")}" crossorigin="anonymous"></script>'
+        )
         self.assertIn(tag, html)
         self.assertIn("<p>bare</p>", html)
         self.assertTrue(html.rstrip().endswith("</script>"), html[-120:])

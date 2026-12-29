@@ -66,13 +66,30 @@ DICTATE_SRC = _read_asset_or_empty(
 # The page links the browser assets from jsDelivr's GitHub endpoint rather than
 # inlining them, so an `--out` page carries ~85 KB less than the markdown it
 # renders. raw.githubusercontent.com is not usable for this: it serves
-# text/plain with nosniff. NOTABENE_ASSET_BASE overrides this base wholesale,
-# so it must include the asset path (…/skills/notabene/assets/), not just the
-# repo root; point it at a tag or sha for a pinned build.
-ASSET_BASE = os.environ.get(
-    "NOTABENE_ASSET_BASE",
-    "https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/skills/notabene/assets/",
+# text/plain with nosniff. The default pins a release tag, not @main, so the
+# bytes at that URL only change when a tag is cut. Bumping the tag means bumping
+# this default AND re-running scripts/pin.py; its --check exits non-zero on a
+# hash the origin no longer serves.
+#
+# NOTABENE_ASSET_BASE overrides this base wholesale, so it must include the
+# asset path (…/skills/notabene/assets/), not just the repo root; point it at a
+# tag or sha for a pinned build.
+PINNED_ASSET_BASE = (
+    "https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@v1.0.0/skills/notabene/assets/"
 )
+ASSET_BASE = os.environ.get("NOTABENE_ASSET_BASE") or PINNED_ASSET_BASE
+
+# SRI for the tool's OWN four assets is emitted ONLY when ASSET_BASE is the
+# pinned default. jsDelivr serves the repo files byte-identical to the checkout,
+# so _sri() below can hash the local file at render time and get the digest the
+# browser will compute. Under NOTABENE_ASSET_BASE the user is pointing at bytes
+# this checkout has never seen (their fork, a local server, a stale cache), so a
+# hash computed here would not match and the browser would BLOCK the script —
+# losing the annotation layer entirely. That asymmetry is deliberate: the npm
+# parser tags (INTEGRITY) always carry SRI because they are immutable
+# version-pinned npm paths that no override changes; these four are emitted
+# without SRI under an override rather than risk breaking the page.
+ASSET_BASE_PINNED = ASSET_BASE == PINNED_ASSET_BASE
 
 
 def _js_json(value) -> str:
@@ -307,6 +324,60 @@ CDN = {
     "headingId": "https://cdn.jsdelivr.net/npm/marked-gfm-heading-id@4.1.5/lib/index.umd.js",
 }
 
+# SRI for the four npm parser scripts: sha384 of the exact URL in CDN, computed
+# by scripts/pin.py and verified by fetching each URL twice before committing.
+# These are immutable version-pinned npm paths, so the bytes never change and a
+# stale hash means a version bump that forgot to re-pin — pin.py --check is the
+# gate. Unlike the tool's own assets (see ASSET_BASE_PINNED), these attributes
+# are ALWAYS emitted, including under NOTABENE_ASSET_BASE: an override changes
+# where annotate.js and friends come from, not the npm scripts.
+INTEGRITY = {
+    "marked": "sha384-948ahk4ZmxYVYOc+rxN1H2gM1EJ2Duhp7uHtZ4WSLkV4Vtx5MUqnV+l7u9B+jFv+",
+    "hljs": "sha384-UMsiOjbmGv1ol2vjUtOTDPN71jmOgxg9XMx1COgalJlvYvOoWBCdSHphcif+1FuY",
+    "markedHighlight": "sha384-BjBE0bY2PIGsLgdqaC1+iwO397c7jxwJdNszWabXYxrbMXBTS9QCPxXJElH8xOE/",
+    "headingId": "sha384-AfBBApo8mdLz/88akCqlD8FBp9ckhcuqWvfy2E32yJ/5u9z858eGxW7sLxvEdOgR",
+}
+
+
+def _sri(name: str) -> str:
+    """sha384 SRI token for a local asset, read as bytes (no newline translation).
+
+    Called at render time, not import time: jsDelivr serves the repo bytes
+    verbatim, so the digest of the local file is the digest of the fetched one.
+    Returns "" if the file is missing, so no integrity attribute is emitted.
+    """
+    try:
+        with open(_asset_path(name), "rb") as fh:
+            buf = fh.read()
+    except OSError:
+        return ""
+    digest = hashlib.sha384(buf).digest()
+    return "sha384-" + base64.b64encode(digest).decode("ascii")
+
+
+def _asset_attrs(name: str) -> str:
+    """` integrity="…" crossorigin="anonymous"` for a linked own asset.
+
+    Empty unless ASSET_BASE is the pinned default (see ASSET_BASE_PINNED): an
+    overridden base may serve different bytes, and a wrong integrity attribute
+    blocks the script and drops the layer. crossorigin is what makes the
+    browser check SRI on a cross-origin subresource at all.
+    """
+    if not ASSET_BASE_PINNED:
+        return ""
+    sri = _sri(name)
+    if not sri:
+        return ""
+    return f' integrity="{sri}" crossorigin="anonymous"'
+
+
+def _cdn_script(key: str) -> str:
+    """One of the four blocking npm parser tags, always with its SRI."""
+    return (
+        f'<script src="{CDN[key]}" integrity="{INTEGRITY[key]}" '
+        'crossorigin="anonymous"></script>'
+    )
+
 
 def _errno_code(exc: OSError) -> str:
     if exc.errno is not None:
@@ -425,10 +496,10 @@ def main(argv: list[str]) -> int:
                 )
             else:
                 inject = (
-                    f'\n<link rel="stylesheet" href="{ASSET_BASE}annotate.css">\n'
+                    f'\n<link rel="stylesheet" href="{ASSET_BASE}annotate.css"{_asset_attrs("annotate.css")}>\n'
                     + dataset
-                    + f'<script src="{ASSET_BASE}tinyasr-client.js"></script>\n'
-                    + f'<script src="{ASSET_BASE}annotate.js"></script>\n'
+                    + f'<script src="{ASSET_BASE}tinyasr-client.js"{_asset_attrs("tinyasr-client.js")}></script>\n'
+                    + f'<script src="{ASSET_BASE}annotate.js"{_asset_attrs("annotate.js")}></script>\n'
                 )
             lower = html.lower()
             i = lower.rfind("</body>")
@@ -446,10 +517,14 @@ def main(argv: list[str]) -> int:
         if inline_assets:
             head_css = f"<style>{CSS}{'' if no_annotate else ANNOTATE_CSS}</style>"
         else:
-            head_css = f'<link rel="stylesheet" href="{ASSET_BASE}styles.css">'
+            head_css = (
+                f'<link rel="stylesheet" href="{ASSET_BASE}styles.css"'
+                f'{_asset_attrs("styles.css")}>'
+            )
             if not no_annotate:
                 head_css += (
-                    f'\n<link rel="stylesheet" href="{ASSET_BASE}annotate.css">'
+                    f'\n<link rel="stylesheet" href="{ASSET_BASE}annotate.css"'
+                    f'{_asset_attrs("annotate.css")}>'
                 )
         if no_annotate:
             layer_js = ""
@@ -460,8 +535,8 @@ def main(argv: list[str]) -> int:
             )
         else:
             layer_js = (
-                f'<script src="{ASSET_BASE}tinyasr-client.js"></script>\n'
-                f'<script src="{ASSET_BASE}annotate.js"></script>'
+                f'<script src="{ASSET_BASE}tinyasr-client.js"{_asset_attrs("tinyasr-client.js")}></script>\n'
+                f'<script src="{ASSET_BASE}annotate.js"{_asset_attrs("annotate.js")}></script>'
             )
         html = f"""<!doctype html>
 <html lang="en">
@@ -473,10 +548,10 @@ def main(argv: list[str]) -> int:
 </head>
 <body data-md-file="{_esc(display_path)}" data-md-hash="{hash_hex}">
 <article class="markdown-body"></article>
-<script src="{CDN['marked']}"></script>
-<script src="{CDN['hljs']}"></script>
-<script src="{CDN['markedHighlight']}"></script>
-<script src="{CDN['headingId']}"></script>
+{_cdn_script("marked")}
+{_cdn_script("hljs")}
+{_cdn_script("markedHighlight")}
+{_cdn_script("headingId")}
 <script>{boot}</script>
 {layer_js}
 </body>

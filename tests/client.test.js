@@ -300,3 +300,97 @@ test("speechOnly: deterministic, and empty or sub-frame input yields nothing", (
   assert.strictEqual(speechOnly(new Float32Array(0)).length, 0);
   assert.strictEqual(speechOnly(new Float32Array(200)).length, 0, "shorter than one frame");
 });
+
+// ---- integrity gate: the expected-hash table and the compare function -----
+// The dictation origin is a personal GitHub Pages account serving executable
+// wasm and 33 MB of weights. Nothing here needs a browser: the table and the
+// compare function are pure Node/WebCrypto, and a wrong digest must throw a
+// message that names the file, the expected value and the escape hatch.
+
+const crypto = require("node:crypto");
+
+test("integrity: the expected table covers all five dictation files", () => {
+  const { D } = load();
+  const keys = Object.keys(D.__test.EXPECTED).sort();
+  assert.deepStrictEqual(keys, [
+    "models/en-ru-uk.tzf.gz",
+    "models/silero_vad.onnx.gz",
+    "models/tinylid.bin.gz",
+    "models/tinypar.tpar.gz",
+    "web/tinyasr.wasm",
+  ]);
+  for (const k of keys) {
+    const e = D.__test.EXPECTED[k];
+    assert.match(e.sha256, /^[0-9a-f]{64}$/, `${k} has a 64-hex sha256`);
+    assert.ok(Number.isInteger(e.size) && e.size > 0, `${k} has a positive size`);
+  }
+});
+
+test("integrity: the check is on by default and {integrity:false} disables it", () => {
+  assert.strictEqual(load().D.__test.INTEGRITY_ON, true);
+  assert.strictEqual(load({ cfg: { integrity: false } }).D.__test.INTEGRITY_ON, false);
+});
+
+test("integrity: matching bytes pass, and the digest compares the consumed ones", async () => {
+  const { D } = load();
+  const plain = Buffer.from("these are the bytes the loader consumes");
+  const sha = crypto.createHash("sha256").update(plain).digest("hex");
+  // Verify the real sha256hex helper against node:crypto's own digest.
+  assert.strictEqual(await D.__test.sha256hex(plain), sha);
+  const out = await D.__test.verifyDigest("x.bin", plain, { size: plain.length, sha256: sha });
+  assert.strictEqual(out, plain, "a matching buffer is returned untouched");
+  // The .gz files are inflated before hashing: ungz() is what makes the
+  // compressed wire bytes hash to the decompressed table entry.
+  const gz = Buffer.from(zlib.gzipSync(plain));
+  const consumed = await D.__test.ungz(gz);
+  assert.strictEqual(await D.__test.sha256hex(consumed), sha);
+});
+
+test("integrity: a mismatch throws naming the file, both digests and the escape hatch", async () => {
+  const { D } = load();
+  const buf = Buffer.from("tampered model bytes");
+  const want = "0".repeat(64);
+  await assert.rejects(
+    () => D.__test.verifyDigest("models/silero_vad.onnx.gz", buf, { size: buf.length, sha256: want }),
+    (err) => {
+      assert.ok(err.message.includes("models/silero_vad.onnx.gz"), "names the file");
+      assert.ok(err.message.includes(want), "names the expected digest");
+      assert.ok(err.message.includes(crypto.createHash("sha256").update(buf).digest("hex")), "names the actual digest");
+      assert.ok(err.message.includes("integrity: false"), "points at the escape hatch");
+      assert.strictEqual(err.integrity, true, "tagged so the loader does not swallow it");
+      return true;
+    }
+  );
+});
+
+test("integrity: a size mismatch throws too, even with a matching digest", async () => {
+  const { D } = load();
+  const buf = Buffer.from("short");
+  const sha = crypto.createHash("sha256").update(buf).digest("hex");
+  await assert.rejects(
+    () => D.__test.verifyDigest("web/tinyasr.wasm", buf, { size: buf.length + 1, sha256: sha }),
+    /integrity check failed/
+  );
+});
+
+test("integrity: verifyAsset looks up the URL's path below the dictation CDN", async () => {
+  const { D } = load();
+  const url = "https://dkaraush.github.io/tinyasr/models/silero_vad.onnx.gz";
+  const want = D.__test.EXPECTED["models/silero_vad.onnx.gz"];
+  // The real file is 2.2 MB; this asserts the lookup path without fetching:
+  // a short buffer against the real expected digest must fail.
+  await assert.rejects(
+    () => D.__test.verifyAsset(url, new Uint8Array([1, 2, 3])),
+    (err) => err.integrity === true && err.message.includes("models/silero_vad.onnx.gz")
+  );
+  assert.ok(want.size > 0);
+  // An unpinned file (a CFG.model this release does not know) passes through.
+  const other = new Uint8Array([1, 2, 3]);
+  assert.strictEqual(
+    await D.__test.verifyAsset("https://dkaraush.github.io/tinyasr/models/fr-de.tzf.gz", other),
+    other
+  );
+  // Disabled: the same short buffer against a real entry is returned as-is.
+  const off = load({ cfg: { integrity: false } });
+  assert.strictEqual(await off.D.__test.verifyAsset(url, other), other);
+});

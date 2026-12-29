@@ -31,7 +31,29 @@ const PARA_URL = CDN + "/models/tinypar.tpar.gz"; // optional paragraph hints
 const TINYLID_URL = CDN + "/models/tinylid.bin.gz"; // spoken language ID, 3.9 MB
 const modelUrl = (file) => CDN + "/models/" + file + ".gz";
 
+// sha256 of every file this client loads from the dictation origin (a personal
+// GitHub Pages account), keyed by its path below CDN. The hash is over the
+// bytes the loader CONSUMES — the four .gz files are inflated by ungz() before
+// they reach the worker, so their digests are of the DECOMPRESSED bytes;
+// tinyasr.wasm is not gzipped and is hashed as served. `size` is the byte count
+// of those same consumed bytes. Written by scripts/pin.py; `pin.py --check`
+// recomputes them from the origin and exits non-zero on drift.
+const EXPECTED = {
+  "web/tinyasr.wasm": { size: 885977, sha256: "feaf674f85b66ff80243397f3c10f103d5eef92ffae277490601ea45af2eb0e7" },
+  "models/silero_vad.onnx.gz": { size: 2204103, sha256: "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31" },
+  "models/tinypar.tpar.gz": { size: 809036, sha256: "0a1d94dd4580a67ba3a38946ff66681e2640bf02e411604410a12b6103896ac9" },
+  "models/tinylid.bin.gz": { size: 4443098, sha256: "fd4535843d26625a3267b5ca269e145007c62188da718672930bb409653e64bc" },
+  "models/en-ru-uk.tzf.gz": { size: 38257705, sha256: "78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69" },
+};
+
 const CFG = (typeof window !== "undefined" && window.NOTABENE_DICTATE) || {};
+// Integrity checking is on by default: every fetched dictation asset is hashed
+// and compared against EXPECTED before it is loaded, and a mismatch throws
+// instead of running unverified wasm/weights. window.NOTABENE_DICTATE.integrity
+// === false disables it (the same object as {lang, auto, model}); a file with
+// no entry in EXPECTED — a CFG.model this release has not pinned — is passed
+// through unchecked, because there is nothing to compare it against.
+const INTEGRITY_ON = CFG.integrity !== false;
 const MODEL = CFG.model || "en-ru-uk.tzf";
 const LANGS = CFG.langs || ["en", "ru", "uk"];
 // Auto-detect is the default. CFG.lang pins a language (no detection);
@@ -332,12 +354,65 @@ function ungz(b) {
   return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
 }
 
+/** hex sha256 of a buffer, via WebCrypto (crypto.subtle needs a secure context). */
+async function sha256hex(buf) {
+  if (typeof crypto === "undefined" || !crypto.subtle) {
+    var err = new Error("dictation asset integrity check needs crypto.subtle (a secure context); refusing the unverified load — set window.NOTABENE_DICTATE = {integrity: false} to disable the check");
+    err.integrity = true;
+    throw err;
+  }
+  const d = await crypto.subtle.digest("SHA-256", buf);
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Refuse bytes whose size or sha256 differs from EXPECTED (the bytes the loader
+ * consumes — decompressed, for the .gz files). Also fails closed when
+ * crypto.subtle is missing and the check is on. A URL with no EXPECTED entry is
+ * returned untouched: that is a CFG.model this release has not pinned.
+ */
+async function verifyDigest(rel, buf, want) {
+  const size = buf.byteLength;
+  const actual = await sha256hex(buf);
+  if (size !== want.size || actual !== want.sha256) {
+    const err = new Error(
+      "integrity check failed after fetch for " + rel +
+      ": expected sha256 " + want.sha256 + " (" + want.size + " bytes), got " +
+      actual + " (" + size + " bytes). Refusing to load it. Set " +
+      "window.NOTABENE_DICTATE = {integrity: false} to disable this check, or " +
+      "re-pin the hashes with skills/notabene/scripts/pin.py."
+    );
+    err.integrity = true;
+    throw err;
+  }
+  return buf;
+}
+
+async function verifyAsset(url, buf) {
+  if (!INTEGRITY_ON) return buf;
+  const rel = url.startsWith(CDN + "/") ? url.slice(CDN.length + 1) : url;
+  const want = Object.prototype.hasOwnProperty.call(EXPECTED, rel) ? EXPECTED[rel] : null;
+  if (!want) return buf;
+  return verifyDigest(rel, buf, want);
+}
+
+/** Drop a cache entry whose bytes failed verification, so the next load re-downloads. */
+async function evictCache(url) {
+  if (!HAVE_CACHE) return;
+  try {
+    const c = await caches.open(CACHE);
+    if (c.delete) await c.delete(url);
+  } catch (e) { /* nothing to do: verification still failed, and threw */ }
+}
+
 /** Read `url` through CacheStorage; progress fires once, instantly, on a hit. */
 async function fetchMaybeGz(url, onProgress) {
   const hit = await fromCache(url);
   if (hit) {
     if (onProgress) onProgress(hit.byteLength, hit.byteLength);
-    return ungz(hit);
+    const plain = await ungz(hit);
+    try { return await verifyAsset(url, plain); }
+    catch (e) { await evictCache(url); throw e; }
   }
   const r = await fetch(url);
   if (!r.ok) throw new Error(url.replace(CDN, "tinyasr") + ": HTTP " + r.status);
@@ -359,8 +434,12 @@ async function fetchMaybeGz(url, onProgress) {
   } else {
     b = await r.arrayBuffer();
   }
+  const plain = await ungz(b);
+  // Verify BEFORE caching: unverified bytes must never enter CacheStorage, or a
+  // failed check would poison every later load.
+  await verifyAsset(url, plain);
   await toCache(url, b);
-  return ungz(b);
+  return plain;
 }
 
 // State messages are objects: { phase, text, done?, total? }. `phase` is
@@ -489,7 +568,12 @@ function boot() {
     const [wasm, vad, para] = await Promise.all([
       fetchMaybeGz(WASM_URL), // not gzipped: the sniffer passes it through
       fetchMaybeGz(VAD_URL),
-      fetchMaybeGz(PARA_URL).catch(() => null),
+      fetchMaybeGz(PARA_URL).catch((err) => {
+        // The paragraph hints are optional, but a hash mismatch is not: let an
+        // integrity failure out instead of silently loading unverified bytes.
+        if (err && err.integrity) throw err;
+        return null;
+      }),
     ]);
     // postMessage transfers the buffer to the recognizer's worker; tinylid
     // needs its own instance of the same module, so keep a copy for it.
@@ -795,6 +879,6 @@ const dictate = {
   onState: (fn) => { onState = fn; },
   // Internals the node tests drive directly (no DOM, no worker, no network):
   // the cache layer and the remembered language. Not used by the page.
-  __test: { CACHE, fromCache, toCache, ungz, savedLang, saveLang, LANG0, lidAgree, LID_AGREE, LID_MOVE, LANGS, speechOnly },
+  __test: { CACHE, fromCache, toCache, ungz, savedLang, saveLang, LANG0, lidAgree, LID_AGREE, LID_MOVE, LANGS, speechOnly, EXPECTED, INTEGRITY_ON, sha256hex, verifyDigest, verifyAsset },
 };
 window.__notabeneDictate = dictate;
