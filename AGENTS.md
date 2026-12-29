@@ -73,7 +73,7 @@ order is parsing order and the article must be populated before `annotate.js` ru
 **The page's own four assets are linked, not inlined, by default** — `styles.css`, `annotate.css`,
 `annotate.js`, `tinyasr-client.js` as `<link>`/`<script src>` at `ASSET_BASE` (`:520-527`, `:537-539`;
 html mode `:498-503`), default `PINNED_ASSET_BASE` =
-`https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@v1.0.0/skills/notabene/assets/` (`:77-79`),
+`https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@1.0.0/skills/notabene/assets/` (`:77-79`),
 overridable wholesale with `NOTABENE_ASSET_BASE` (must include the asset path).
 
 **SRI asymmetry, deliberate.** The four npm tags ALWAYS carry `integrity`+`crossorigin` (immutable

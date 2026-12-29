@@ -54,7 +54,7 @@ render = _load_render()
 ANNOTATE_MARKER = "const notes = [];"
 
 DEFAULT_ASSET_BASE = (
-    "https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@v1.0.0/skills/notabene/assets/"
+    "https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@1.0.0/skills/notabene/assets/"
 )
 
 SRI_ATTR = ' integrity="sha384-'

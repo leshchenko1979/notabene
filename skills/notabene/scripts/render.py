@@ -74,8 +74,12 @@ DICTATE_SRC = _read_asset_or_empty(
 # NOTABENE_ASSET_BASE overrides this base wholesale, so it must include the
 # asset path (…/skills/notabene/assets/), not just the repo root; point it at a
 # tag or sha for a pinned build.
+# The version carries NO "v" prefix on purpose: jsDelivr's gh resolver serves
+# `@1.0.0` but returns 404 for `@v1.0.0` even when the git tag is spelled
+# `v1.0.0` and its index lists 1.0.0. Measured 2026-12-29: @v1.0.0 404 x12,
+# @1.0.0 200, bytes identical to the checkout.
 PINNED_ASSET_BASE = (
-    "https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@v1.0.0/skills/notabene/assets/"
+    "https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@1.0.0/skills/notabene/assets/"
 )
 ASSET_BASE = os.environ.get("NOTABENE_ASSET_BASE") or PINNED_ASSET_BASE
 

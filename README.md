@@ -113,7 +113,7 @@ other CDN asset:
 
 **The tool's own four assets are fetched too, and pinned with SRI.** `styles.css`, `annotate.css`,
 `annotate.js` and `tinyasr-client.js` are linked from
-`https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@v1.0.0/skills/notabene/assets/` — the release
+`https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@1.0.0/skills/notabene/assets/` — the release
 tag, not `@main` — and each `<link>` / `<script src>` carries an `integrity="sha384-…"` hash and
 `crossorigin="anonymous"`. The hash is computed at render time from the local files, which is valid
 only because jsDelivr serves the tag byte-identical to the checkout; a browser that receives
@@ -267,7 +267,7 @@ parses any arguments.
 
 ## Releasing
 
-The default asset base is a tag (`v1.0.0`), not `@main`, and the render-time SRI for the tool's own
+The default asset base is a version (`1.0.0`), not `@main`, and the render-time SRI for the tool's own
 four assets plus the sha256 table in `tinyasr-client.js` are only correct while the hashes match what
 the origins serve. Cutting a release therefore means three steps, not one:
 
@@ -308,7 +308,7 @@ docs you or your agent wrote; think twice before running `nb` on someone else's.
 
 The asset path is the other half and it is easy to miss: every page also executes eight remote
 scripts and stylesheets. All eight are pinned — the four npm parser scripts by version and SRI,
-the tool's own four by tag `v1.0.0` and SRI computed from the checkout, and the dictation origin
+the tool's own four by version `1.0.0` and SRI computed from the checkout, and the dictation origin
 by sha256 inside the client (see *What the page downloads* above). `NOTABENE_ASSET_BASE` drops SRI
 for the tool's own four when you point it somewhere else, and `--inline-js-css` removes them
 altogether. Records of your notes are stored under the page's origin in `localStorage`, readable by
