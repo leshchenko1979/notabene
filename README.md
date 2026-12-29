@@ -210,8 +210,9 @@ Nothing is shared, synced or backed up: the notes live in this browser profile's
 origin, and only there.
 
 What has actually been driven end to end: Chromium — annotate, copy, dictate, notes restored after a
-reload — and `file://` pages in it, where annotate and copy work and dictation is refused for
-lacking a secure context. Firefox, Safari and the embedded webviews are **not** verified here; the
+reload — and `file://` pages in it, where annotate, copy and the microphone all work: `file://` is a
+secure context in Chromium, so dictation starts there too (the recording path was driven; a real
+speech transcript on `file://` was not). Firefox, Safari and the embedded webviews are **not** verified here; the
 Safari/webview row is the one that degrades to in-memory, as above.
 
 ## Flags
@@ -324,7 +325,7 @@ Four failures worth recognising, because each is a design decision rather than a
 | --- | --- |
 | The body is raw markdown inside a `<pre>` | The four parser tags never arrived — no network, or a CDN block. The annotation layer is a CDN request too, so with no connection the page is neither rendered nor annotatable. |
 | Nothing renders, and the console names a file and a digest | A pinned asset failed SRI: the bytes served for that tag are not the bytes the page was built from. |
-| **Dictate** does nothing, or reports an insecure context | The page is on `file://` or a non-localhost `http://` origin — the microphone needs a secure context. |
+| **Dictate** does nothing, or reports an insecure context | The page is on a plain `http://` origin that is not localhost — only there is the microphone refused. `file://` and `http://localhost` are both secure contexts. |
 | Notes are gone after a reload | The in-memory fallback above; the page warned on `beforeunload` before you left. |
 
 ## A note on trust
