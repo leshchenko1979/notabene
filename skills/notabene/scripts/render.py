@@ -3,7 +3,8 @@
 
 The markdown is parsed in the page, from a CDN, so this CLI has no package
 dependencies: Python's standard library reads the file, hashes it and inlines
-local images. The browser assets are plain files next to this script.
+local images. The browser assets are plain files in ../assets relative to
+this script.
 
 Usage: nb <file.md|file.html> [--no-open] [--no-annotate] [--out <path>]
            [--inline-js-css]
@@ -23,10 +24,11 @@ import tempfile
 from pathlib import Path
 
 SCRIPT_DIR = os.path.dirname(os.path.realpath(__file__))
+ASSET_DIR = os.path.join(os.path.dirname(SCRIPT_DIR), "assets")
 
 
 def _asset_path(name: str) -> str:
-    return os.path.join(SCRIPT_DIR, name)
+    return os.path.join(ASSET_DIR, name)
 
 
 def _read_asset(name: str) -> str:
@@ -64,10 +66,12 @@ DICTATE_SRC = _read_asset_or_empty(
 # The page links the browser assets from jsDelivr's GitHub endpoint rather than
 # inlining them, so an `--out` page carries ~85 KB less than the markdown it
 # renders. raw.githubusercontent.com is not usable for this: it serves
-# text/plain with nosniff. Override the ref (a tag or sha) for a pinned build.
+# text/plain with nosniff. NOTABENE_ASSET_BASE overrides this base wholesale,
+# so it must include the asset path (…/skills/notabene/assets/), not just the
+# repo root; point it at a tag or sha for a pinned build.
 ASSET_BASE = os.environ.get(
     "NOTABENE_ASSET_BASE",
-    "https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/",
+    "https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/skills/notabene/assets/",
 )
 
 

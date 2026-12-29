@@ -25,7 +25,8 @@ import unittest
 import zlib
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-RENDER_PATH = os.path.join(REPO_ROOT, "render.py")
+SKILL_DIR = os.path.join(REPO_ROOT, "skills", "notabene")
+RENDER_PATH = os.path.join(SKILL_DIR, "scripts", "render.py")
 
 
 def _load_render():
@@ -52,7 +53,9 @@ render = _load_render()
 # with `(function () {` too, so the skeleton line is not a usable marker).
 ANNOTATE_MARKER = "const notes = [];"
 
-DEFAULT_ASSET_BASE = "https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/"
+DEFAULT_ASSET_BASE = (
+    "https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@main/skills/notabene/assets/"
+)
 
 ASSET_NAMES = (
     "styles.css",
@@ -335,12 +338,25 @@ class InlineSrcTests(unittest.TestCase):
 
 
 class AssetResolutionTests(unittest.TestCase):
-    def test_script_dir_is_the_repo_root(self):
-        self.assertEqual(render.SCRIPT_DIR, os.path.realpath(REPO_ROOT))
+    def test_script_dir_is_the_scripts_subdir_of_the_skill(self):
+        self.assertEqual(
+            render.SCRIPT_DIR, os.path.realpath(os.path.join(SKILL_DIR, "scripts"))
+        )
 
-    def test_all_five_assets_exist_next_to_the_script(self):
+    def test_asset_dir_is_the_skills_assets_subdir(self):
+        self.assertEqual(
+            render.ASSET_DIR, os.path.realpath(os.path.join(SKILL_DIR, "assets"))
+        )
+
+    def test_asset_path_resolves_into_the_asset_dir(self):
+        self.assertEqual(
+            render._asset_path("annotate.js"),
+            os.path.join(render.ASSET_DIR, "annotate.js"),
+        )
+
+    def test_all_five_assets_exist_in_the_asset_dir(self):
         for name in ASSET_NAMES:
-            path = os.path.join(render.SCRIPT_DIR, name)
+            path = os.path.join(render.ASSET_DIR, name)
             with self.subTest(asset=name):
                 self.assertTrue(os.path.isfile(path), f"missing asset: {path}")
                 self.assertGreater(os.path.getsize(path), 0, f"empty asset: {path}")
