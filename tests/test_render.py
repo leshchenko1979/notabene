@@ -1211,6 +1211,20 @@ class PinTableTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             pin.format_asset_table({"styles.css": "sha384-x"})
 
+    def test_read_render_tables_also_returns_the_mermaid_pair(self):
+        # The 5-tuple: MERMAID and MERMAID_INTEGRITY are read alongside the
+        # three dicts, so `pin.py --check` can verify them against the origin.
+        pin = self.load_pin()
+        cdn, integrity, own, base, mermaid = pin.read_render_tables()
+        self.assertEqual(len(mermaid), 1)
+        url, sri = mermaid["mermaid"]
+        self.assertEqual(url, render.MERMAID)
+        self.assertEqual(sri, render.MERMAID_INTEGRITY)
+        self.assertRegex(sri, r"^sha384-[A-Za-z0-9+/]{64}$")
+        # and mermaid is NOT one of the four blocking npm parser tags
+        self.assertNotIn("mermaid", cdn)
+        self.assertNotIn("mermaid", integrity)
+
 
 class MainHtmlTests(unittest.TestCase):
     def setUp(self):

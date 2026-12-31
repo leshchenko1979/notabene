@@ -7,6 +7,11 @@ Two groups of remote bytes, two hash families:
         with `INTEGRITY`. Immutable version-pinned npm URLs; the tag carries
         the sha384 SRI token the browser checks.
 
+  mermaid  the lazy diagram renderer (`MERMAID` / `MERMAID_INTEGRITY` in
+        render.py). Deliberately NOT in `CDN`/`INTEGRITY`: every entry in that
+        table is a blocking `<script>` tag on every page, while this 2.5 MB
+        bundle is emitted only for a document that has a ```mermaid fence.
+
   dict  the files tinyasr-client.js loads from the dictation origin (wasm,
         silero VAD, paragraph hints, tinylid, the speech model), paired with
         `EXPECTED` in the client. The client checks sha256 at runtime, over the
@@ -105,8 +110,25 @@ def _read_render_src() -> str:
         return fh.read()
 
 
-def read_render_tables() -> tuple[dict[str, str], dict[str, str], dict[str, str], str]:
-    """(CDN, INTEGRITY, ASSET_INTEGRITY, default asset base) from render.py."""
+def _str_literal(src: str, name: str) -> str:
+    """One `NAME = "..."` string constant from render.py."""
+    m = re.search(rf'^{name} = "([^"]+)"', src, re.MULTILINE)
+    if not m:
+        raise RuntimeError(f"no {name} constant found")
+    return m.group(1)
+
+
+def read_render_tables() -> tuple[
+    dict[str, str], dict[str, str], dict[str, str], str, dict[str, tuple[str, str]]
+]:
+    """(CDN, INTEGRITY, ASSET_INTEGRITY, default asset base, MERMAID) from render.py.
+
+    The last element is `{"mermaid": (url, integrity)}` — the lazy diagram
+    renderer. It is deliberately NOT in CDN/INTEGRITY (those are the four
+    blocking parser tags emitted on every page, and a 2.5 MB bundle must not
+    be one of them), so it has no dict-shaped table to literal-eval and is
+    read as the two module-level constants it is.
+    """
     src = _read_render_src()
     cdn = _dict_literal(src, "CDN")
     integrity = _dict_literal(src, "INTEGRITY")
@@ -116,7 +138,13 @@ def read_render_tables() -> tuple[dict[str, str], dict[str, str], dict[str, str]
     )
     if not m:
         raise RuntimeError("no PINNED_ASSET_BASE in render.py")
-    return cdn, integrity, own, m.group(1)
+    mermaid = {
+        "mermaid": (
+            _str_literal(src, "MERMAID"),
+            _str_literal(src, "MERMAID_INTEGRITY"),
+        )
+    }
+    return cdn, integrity, own, m.group(1), mermaid
 
 
 def read_client_table() -> dict[str, tuple[int, str]]:
@@ -137,11 +165,21 @@ def read_client_table() -> dict[str, tuple[int, str]]:
 
 
 def cmd_print() -> int:
-    cdn, _integrity, _own, base = read_render_tables()
+    cdn, _integrity, _own, base, mermaid = read_render_tables()
     print("# npm — the INTEGRITY table in render.py")
     for key, url in cdn.items():
         buf = _fetch(url)
         print(f'    "{key}": "{sha384_sri(buf)}",  # {len(buf)} bytes  {url}')
+    print()
+    # Mermaid sits outside CDN/INTEGRITY: it is lazy, never a blocking tag.
+    print("# mermaid — the MERMAID_INTEGRITY constant in render.py")
+    for key, (url, _want) in mermaid.items():
+        buf = _fetch(url)
+        print(f'    MERMAID = "{url}"')
+        print(
+            f'    MERMAID_INTEGRITY = "{sha384_sri(buf)}"'
+            f"  # {len(buf)} bytes"
+        )
     print()
     print("# own assets — the ASSET_INTEGRITY table in render.py")
     try:
@@ -165,7 +203,7 @@ def cmd_print() -> int:
 
 
 def cmd_check() -> int:
-    cdn, integrity, own, base = read_render_tables()
+    cdn, integrity, own, base, mermaid = read_render_tables()
     expected = read_client_table()
     failures = 0
     warnings = 0
@@ -183,6 +221,20 @@ def cmd_check() -> int:
             failures += 1
         else:
             print(f"ok   npm {key}")
+
+    # --- mermaid: the lazy diagram renderer has its own pair of constants ---
+    # Not in CDN/INTEGRITY on purpose (a 2.5 MB bundle is emitted ONLY for a
+    # page with a mermaid fence), so it needs its own check: the SRI in
+    # MERMAID_INTEGRITY must be what MERMAID's URL serves.
+    for key, (url, want) in mermaid.items():
+        got = sha384_sri(_fetch(url))
+        if got != want:
+            print(
+                f"FAIL mermaid {key}: render.py has {want}, origin serves {got}"
+            )
+            failures += 1
+        else:
+            print(f"ok   mermaid {key}")
 
     # --- dictation: the sha256 in EXPECTED is what the origin serves --------
     if list(expected) != DICT_FILES:
@@ -297,7 +349,7 @@ def apply_asset_table(src: str, integrity: dict[str, str]) -> str:
 
 def cmd_write_sri() -> int:
     """Re-fetch the four own assets from the pinned base; rewrite render.py."""
-    _cdn, _integrity, _own, base = read_render_tables()
+    _cdn, _integrity, _own, base, _mermaid = read_render_tables()
     if "@main" in base:
         print(f"FAIL asset base: {base} is a branch, not a pinned tag/sha")
         return 1
