@@ -188,6 +188,113 @@ def mask_code(md: str) -> str:
     return "\n".join(lines)
 
 
+# A fence's info string: what follows the run of backticks/tildes on the
+# opening line. `mermaid` is the word we are looking for, and the fence is
+# case-insensitive about it.
+_FENCE_INFO_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*([^\s`~]*)")
+
+
+def _has_mermaid(md: str) -> bool:
+    """Does the document contain a ```mermaid (or ~~~mermaid) fence?
+
+    The 2.5 MB mermaid bundle is fetched ONLY for a page that has a diagram,
+    so this decides whether the page emits the loader at all. It walks the
+    document tracking the OPEN fence, so a `mermaid` line inside a ```python
+    block does not count, and accepts any run of 3+ backticks or tildes at up
+    to three spaces of indent. A fence is closed by a run of the same
+    character at least as long as the opener. Simple on purpose: this is a
+    well-formed-input detector, not a CommonMark parser.
+    """
+    fence: str | None = None
+    for line in md.split("\n"):
+        m = _FENCE_INFO_RE.match(line)
+        if fence is not None:
+            # A closing fence is a run of the same char, at least as long, and
+            # carries no info string of its own.
+            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) \
+                    and not m.group(2):
+                fence = None
+            continue
+        if not m:
+            continue
+        info = m.group(2).strip().lower()
+        # The info string's first word, matching pageBoot.js's own test — a
+        # ```mermaid fence and a ```mermaid extra-words one both count, and
+        # the two decisions can never disagree. (`{.mermaid}` class shorthand
+        # is not handled: marked does not honour it either, so a page would not
+        # carry a div to render into.)
+        if info == "mermaid":
+            return True
+        fence = m.group(1)
+    return False
+
+
+def _mermaid_block(emit: bool) -> str:
+    """The style block and lazy loader for ```mermaid fences, or "".
+
+    Nothing here runs on a page with no diagram: both parts exist only when
+    `emit` is true. The loader is emitted AFTER the boot script, so the
+    `.notabene-mermaid` divs the boot created are in the DOM by the time it
+    looks for them — and it fetches mermaid dynamically rather than as a
+    blocking tag, so a slow or failed CDN cannot hold up the page. The raw
+    fence text stays visible until (and if) mermaid replaces it.
+    """
+    if not emit:
+        return ""
+    css = (
+        "<style>"
+        ".notabene-mermaid{overflow-x:auto;margin:1.2em 0;text-align:center}"
+        ".notabene-mermaid:not([data-processed]){font:13px/1.45 ui-monospace,SFMono-Regular,"
+        "Menlo,Consolas,monospace;white-space:pre;text-align:left;padding:.8em 1em;"
+        "border:1px solid rgba(127,127,127,.28);border-radius:6px;overflow-x:auto}"
+        "</style>"
+    )
+    url_js = _js_json(MERMAID)
+    sri_js = _js_json(MERMAID_INTEGRITY)
+    # The whole body is wrapped so that no line of it can throw synchronously:
+    # a missing DOM, a blocked script or a mermaid that fails to evaluate must
+    # all leave the `<pre>`-like text in place, never break the page.
+    loader = (
+        "<script>"
+        "(function(){"
+        "try{"
+        "if(window.__notabeneMermaidArmed)return;"
+        "var els=document.querySelectorAll('.notabene-mermaid');"
+        "if(!els.length)return;"
+        "window.__notabeneMermaidArmed=true;"
+        "var s=document.createElement('script');"
+        f"s.src={url_js};"
+        f"s.integrity={sri_js};"
+        "s.crossOrigin='anonymous';"
+        "s.onload=function(){"
+        "try{"
+        "if(!window.mermaid||!window.mermaid.render)return;"
+        "window.mermaid.initialize({startOnLoad:false});"
+        "var es=document.querySelectorAll('.notabene-mermaid');"
+        "for(var i=0;i<es.length;i++){(function(el,n){"
+        "var txt=el.textContent||'';"
+        "try{"
+        "var out=window.mermaid.render('notabene-mermaid-'+(n+1),txt);"
+        "var done=function(svg){"
+        "if(typeof svg!=='string')return;"
+        "if(svg&&svg.svg)svg=svg.svg;"
+        "el.innerHTML=svg;el.setAttribute('data-processed','1');"
+        "};"
+        "if(out&&typeof out.then==='function'){out.then(done,function(){});}"
+        "else{done(out);}"
+        "}catch(e){}"
+        "})(es[i],i);}"
+        "}catch(e){}"
+        "};"
+        "s.onerror=function(){};"
+        "(document.head||document.documentElement).appendChild(s);"
+        "}catch(e){}"
+        "})();"
+        "</script>"
+    )
+    return "\n" + css + "\n" + loader
+
+
 def _is_md_punct(ch: str) -> bool:
     o = ord(ch)
     return (
@@ -400,7 +507,9 @@ def split_front_matter(src: str) -> tuple[dict[str, str], str]:
         return {}, src
     close = -1
     for i in range(1, len(lines)):
-        if lines[i].strip() in ("---", "..."):
+        # rstrip, not strip: trailing whitespace (and the \r of a CRLF file)
+        # is tolerated, leading spaces are not — an indented `---` is body text.
+        if lines[i].rstrip() in ("---", "..."):
             close = i
             break
     if close == -1:
@@ -458,6 +567,14 @@ ASSET_INTEGRITY = {
     "annotate.js": "sha384-dnPdxkRVYgF3lDRgEUeIXRML5HCItLejDSTqEZ1APIJzHjYkj0gHpO1dKRkycy/N",
     "tinyasr-client.js": "sha384-EdCo2IlvJOfGmnX7pnGjccte/syJPXvGof+faWxN1Trur/4nk0N/a/jWPwCW+xNf",
 }
+
+# Mermaid renders ```mermaid fences. It is 2.5 MB, so it is NEVER emitted on a
+# page that has no diagram — that is why it lives outside CDN, whose every entry
+# is a blocking tag on every page (and why it is not in INTEGRITY: that table is
+# keyed by CDN, one entry per blocking tag). pin.py --check verifies this pair
+# too.
+MERMAID = "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"
+MERMAID_INTEGRITY = "sha384-rbtjAdnIQE/aQJGEgXrVUlMibdfTSa4PQju4HDhN3sR2PmaKFzhEafuePsl9H/9I"
 
 
 def _sri(name: str) -> str:
@@ -679,6 +796,11 @@ def main(argv: list[str]) -> int:
                 + f'<script src="{ASSET_BASE}tinyasr-client.js"{_asset_attrs("tinyasr-client.js")}></script>\n'
                 f'<script src="{ASSET_BASE}annotate.js"{_asset_attrs("annotate.js")}></script>'
             )
+        # Emitted ONLY for a document that has a mermaid fence: 2.5 MB on every
+        # ordinary page is not a trade this makes. It sits immediately after
+        # the boot script, so the `.notabene-mermaid` divs it looks for exist
+        # by the time it runs.
+        mermaid_html = _mermaid_block(_has_mermaid(body))
         html = f"""<!doctype html>
 <html lang="en">
 <head>
@@ -693,7 +815,7 @@ def main(argv: list[str]) -> int:
 {_cdn_script("hljs")}
 {_cdn_script("markedHighlight")}
 {_cdn_script("headingId")}
-<script>{boot}</script>
+<script>{boot}</script>{mermaid_html}
 {layer_js}
 </body>
 </html>"""

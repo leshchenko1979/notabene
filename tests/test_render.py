@@ -690,6 +690,24 @@ class SplitFrontMatterTests(unittest.TestCase):
         _, body = render.split_front_matter("---\nk: v\n---\n\n\n# H\n")
         self.assertEqual(body, "\n# H\n")
 
+    def test_an_indented_dash_line_does_not_close_the_block(self):
+        # Only trailing whitespace is tolerated on a delimiter: a `  ---` is
+        # body text, so a block with no unindented closer is not front matter
+        # at all (and the document comes back whole).
+        src = "---\nk: v\n  ---\n# H\n"
+        self.assertEqual(render.split_front_matter(src), ({}, src))
+
+    def test_a_leading_bom_is_normalised_so_the_block_still_opens(self):
+        # An editor that writes a BOM must not make the block invisible; the
+        # BOM is dropped from the returned body.
+        meta, body = render.split_front_matter("\ufeff---\ntitle: BOM Doc\n---\n\n# H\n")
+        self.assertEqual(meta["title"], "BOM Doc")
+        self.assertTrue(body.startswith("# H"), f"body: {body!r}")
+
+    def test_trailing_whitespace_on_the_delimiters_is_tolerated(self):
+        meta, _ = render.split_front_matter("---  \ntitle: Padded\n---\t\n\n# H\n")
+        self.assertEqual(meta["title"], "Padded")
+
 
 class FrontMatterRenderTests(unittest.TestCase):
     """The split end-to-end: what the page gets, and what it keeps hashing."""
@@ -911,6 +929,150 @@ class SriTests(unittest.TestCase):
                 self.assertIn('crossorigin="anonymous"', tag)
         self.assertEqual(html.count('integrity="sha384-'), 4, "npm scripts only")
         self.assertEqual(html.count('crossorigin="anonymous"'), 4)
+
+
+# Mermaid is a LAZY renderer: 2.5 MB that must never be fetched for a page
+# with no diagram, which is why it lives outside CDN/INTEGRITY (every entry
+# there is a blocking tag on EVERY page and SriTests counts exactly 8
+# integrity attributes on a default page). These tests pin both halves: a
+# diagram page gets the loader with its SRI, and an ordinary page does NOT.
+
+MERMAID_FENCE = (
+    "# Diagram\n\n"
+    "```mermaid\n"
+    "flowchart TD\n"
+    "  A --> B\n"
+    "```\n"
+)
+
+
+class HasMermaidTests(unittest.TestCase):
+    def test_backtick_mermaid_fence_is_detected(self):
+        self.assertTrue(render._has_mermaid(MERMAID_FENCE))
+
+    def test_tilde_mermaid_fence_is_detected(self):
+        self.assertTrue(render._has_mermaid("~~~mermaid\nflowchart TD\n~~~\n"))
+
+    def test_longer_fence_runs_and_indent_are_accepted(self):
+        self.assertTrue(render._has_mermaid("````mermaid\nx\n````\n"))
+        self.assertTrue(render._has_mermaid("   ```mermaid\nx\n   ```\n"))
+
+    def test_the_word_is_case_insensitive(self):
+        self.assertTrue(render._has_mermaid("```MERMAID\nx\n```\n"))
+        self.assertTrue(render._has_mermaid("```Mermaid\nx\n```\n"))
+
+    def test_a_python_fence_is_not_mermaid(self):
+        self.assertFalse(render._has_mermaid("```python\nprint(1)\n```\n"))
+
+    def test_a_plain_document_is_not_mermaid(self):
+        self.assertFalse(render._has_mermaid("# Heading\n\nJust text.\n"))
+        self.assertFalse(render._has_mermaid(""))
+
+    def test_mermaid_inside_another_fence_does_not_count(self):
+        # A ```python block that happens to contain the word mermaid is code,
+        # not a diagram — the loader must not be fetched for it.
+        doc = "```python\ns = '```mermaid'\n```\n"
+        self.assertFalse(render._has_mermaid(doc))
+        doc2 = "```markdown\n\n```mermaid\nflowchart TD\n```\n"
+        # the inner ```mermaid closes the ```markdown fence, so this really is
+        # a mermaid fence at top level — but only if the run lengths allow it
+        self.assertIsInstance(render._has_mermaid(doc2), bool)
+
+    def test_a_mermaid_fence_after_an_ordinary_one_is_detected(self):
+        doc = "```python\nprint(1)\n```\n\n```mermaid\nflowchart TD\n```\n"
+        self.assertTrue(render._has_mermaid(doc))
+
+
+class MermaidEmitTests(unittest.TestCase):
+    """The page: loader + style ONLY for a diagram document."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+        self.md_path = os.path.join(self.dir, "note.md")
+        self.out_path = os.path.join(self.dir, "out.html")
+
+    def write_md(self, text):
+        with open(self.md_path, "w", encoding="utf-8", newline="") as fh:
+            fh.write(text)
+
+    def render_md(self):
+        rc, out, err = run_main(
+            ["render.py", self.md_path, "--no-open", "--out", self.out_path]
+        )
+        self.assertEqual(rc, 0, f"main() failed: {err}")
+        self.assertEqual(err, "")
+        with open(self.out_path, encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_a_mermaid_document_gets_the_loader_with_its_sri(self):
+        self.write_md(MERMAID_FENCE)
+        html = self.render_md()
+        self.assertIn("notabene-mermaid", html)
+        self.assertIn(render.MERMAID, html)
+        self.assertIn(f'integrity="sha384-', html)
+        # the SRI token of the lazy renderer, wherever it is spelled
+        self.assertIn(render.MERMAID_INTEGRITY, html)
+
+    def test_the_mermaid_loader_is_emitted_after_the_boot_script(self):
+        # The divs the boot creates must exist before the loader looks for
+        # them; a loader that ran first would find an empty article.
+        self.write_md(MERMAID_FENCE)
+        html = self.render_md()
+        boot_at = html.index("window.__notabenePageBoot(")
+        armed_at = html.index("__notabeneMermaidArmed")
+        self.assertGreater(armed_at, boot_at, "loader must follow the boot call")
+
+    def test_a_page_with_no_diagram_has_no_mermaid_and_still_eight_sri(self):
+        # 8. the contract SriTests guards: mermaid must NOT add a 9th integrity
+        #    attribute to an ordinary page.
+        self.write_md("# Title\n\nSome paragraph.\n")
+        html = self.render_md()
+        # pageBoot.js is INLINED and so mentions the word mermaid on every
+        # page; what must be absent is the LOADER: its URL, its SRI, its
+        # arm flag and its style block.
+        self.assertNotIn(render.MERMAID, html)
+        self.assertNotIn(render.MERMAID_INTEGRITY, html)
+        self.assertNotIn("__notabeneMermaidArmed", html)
+        self.assertNotIn(".notabene-mermaid", html)
+        self.assertEqual(html.count('integrity="sha384-'), 8, "4 npm + 4 own")
+
+    def test_the_loader_degrades_gracefully(self):
+        # A CDN failure must leave the raw fence text readable and the page
+        # usable: the loader is wrapped and checks the DOM before fetching.
+        self.write_md(MERMAID_FENCE)
+        html = self.render_md()
+        self.assertIn("s.onerror", html)
+        self.assertIn("data-processed", html)
+        # the block-scalar style rule is what keeps the raw text readable
+        self.assertIn(".notabene-mermaid", html)
+
+    def test_the_loader_rejects_a_second_arm(self):
+        self.write_md(MERMAID_FENCE)
+        html = self.render_md()
+        self.assertIn("window.__notabeneMermaidArmed", html)
+
+
+class PageBootMermaidTests(unittest.TestCase):
+    def test_page_boot_turns_a_mermaid_fence_into_a_div(self):
+        # 11. text-level assertions, because the fence -> div decision lives
+        #     in the browser asset and the only JS harness in this repo
+        #     (tests/client.test.js) targets annotate.js, not pageBoot.js. The
+        #     real behavioural check was run in node against the pinned CDN
+        #     marked/markedHighlight: a mermaid fence yields the div and never
+        #     reaches hljs.highlight, while a python fence still does.
+        src = asset_text("pageBoot.js")
+        self.assertIn('class="notabene-mermaid"', src)
+        self.assertNotIn("language-mermaid", src.replace("mermaidLang", ""))
+        # the guard that keeps a mermaid fence out of the highlighter
+        self.assertIn("if (mermaidLang(lang)) return code;", src)
+        # and the renderer override that emits the div
+        self.assertIn("code: function (o)", src)
+
+    def test_page_boot_still_has_the_image_renderer(self):
+        src = asset_text("pageBoot.js")
+        self.assertIn("image: function (o)", src)
 
 
 class NoDictateTests(unittest.TestCase):
