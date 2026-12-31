@@ -117,10 +117,13 @@ because the page always links the tagged bytes.
   not a reprint.
 - **Handles HTML artifacts too.** `nb page.html` opens a page as-is with the same notes and the same
   copy format — useful when an agent hands you an HTML artifact instead of markdown.
-- **YAML front matter is parsed, and ```mermaid fences become diagrams.** A leading `---` block
-  sets the page title from its `title:` key and is never rendered as text; a ```mermaid fenced
-  block draws its diagram, and mermaid (2.5 MB) is fetched only for a document that contains one —
-  an ordinary page downloads nothing extra.
+- **YAML front matter is parsed and shown as a metadata block, and ```mermaid fences become
+  diagrams.** A leading `---` block sets the page title from its `title:` key and is never rendered
+  as `---` text; instead its keys are laid out as a compact key/value table above the document, in
+  the order they appear in the file. A ```mermaid fenced block draws its diagram in the page's own
+  palette — the diagram's colours are read from the page's CSS variables, so it is a dark diagram on
+  a dark page — and mermaid (2.5 MB) is fetched only for a document that contains one, so an
+  ordinary page downloads nothing extra.
 - **Touch works.** Phone selection turns native handles rather than firing `mouseup`, and the layer
   follows it: the note box opens once the selection stops changing, 16 px textarea, no keyboard
   hints where there is no keyboard.
@@ -142,7 +145,10 @@ other CDN asset:
 A fifth script, `mermaid@11.4.1`, is NOT in that table and is not fetched at open: it draws
 ```mermaid fences, weighs 2.5 MB, and is requested lazily by an inline loader only on a page whose
 document actually contains a mermaid fence. It too carries SRI (`MERMAID_INTEGRITY` in `render.py`,
-verified by `pin.py --check`).
+verified by `pin.py --check`). The loader initializes mermaid with the page's own theme tokens
+(`--bg`, `--block-bg`, `--fg`, `--muted`, `--border-strong`) read back out of the live page and
+`theme: 'dark' | 'default'` from `prefers-color-scheme`, so the diagram follows the light/dark
+palette instead of mermaid's default light one.
 
 **The tool's own four assets are fetched too, and pinned with SRI** — subresource integrity, a hash
 the browser checks before it runs the file. `styles.css`, `annotate.css`,

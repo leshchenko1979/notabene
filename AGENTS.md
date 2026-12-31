@@ -86,15 +86,49 @@ marked@15 + marked-highlight@2.2.4, not assumed). `pin.py --check` verifies the 
 carries **nine** `integrity` attributes instead of eight; `SriTests` counts exactly eight on a
 page WITHOUT one, and that must stay true.
 
-**A leading YAML front-matter block is parsed, never rendered.** `split_front_matter(src)`
-(`render.py`) returns `(meta, body)`: `main()` uses `meta["title"]` for `<title>` and the
-temp-file name when it is non-empty, else the unchanged filename derivation, and hands the BODY
-to the boot payload and `image_map`. The block is recognised ONLY when the opening delimiter is
-the document's first line and a closing `---`/`...` line exists — otherwise `({}, src)`
-byte-identical, because a document that merely STARTS with `---` is how markdown spells a
-horizontal rule plus a setext heading and eating it would delete text. `hash_hex` still hashes
-`raw` (the whole file, front matter included): notes are keyed to a byte-identical document, so
-editing the front matter must invalidate them.
+**The diagram's theme is derived from the page's own CSS variables, never hardcoded.** The loader
+reads `--bg`, `--block-bg`, `--fg`, `--muted` and `--border-strong` back out of the live page with
+`getComputedStyle(document.documentElement).getPropertyValue(...)` and maps them into mermaid's
+`themeVariables`, with `theme: dark ? 'dark' : 'default'` taken from
+`matchMedia('(prefers-color-scheme: dark)')` so mermaid's own defaults line up with the overrides
+in both schemes. That indirection is the point: the page links `styles.css` from a PINNED RELEASE
+TAG, so a palette tweak reaches the browser long before this script is re-tagged, and a copy baked
+into the emitted JS would drift into a lookalike the moment the two disagreed. The literals after
+each `||` are only the fallback for an EMPTY variable (a page whose stylesheet never loaded), so
+the diagram still renders legibly rather than with no colours at all. The
+`.notabene-mermaid:not([data-processed])` fallback style stays scheme-neutral on purpose — a
+translucent grey border and no `color:` declaration, so the raw fence text inherits whatever the
+page is set to.
+
+**A leading YAML front-matter block is parsed, never rendered as text — and then shown as a
+metadata block.** `split_front_matter(src)` (`render.py`) returns `(meta, body)`: `main()` uses
+`meta["title"]` for `<title>` and the temp-file name when it is non-empty, else the unchanged
+filename derivation, and hands the BODY to the boot payload and `image_map` — the front matter
+must NEVER reach `marked`, or it comes back as setext text, which is the bug the split replaced.
+The block is recognised ONLY when the opening delimiter is the document's first line and a closing
+`---`/`...` line exists — otherwise `({}, src)` byte-identical, because a document that merely
+STARTS with `---` is how markdown spells a horizontal rule plus a setext heading and eating it
+would delete text. `hash_hex` still hashes `raw` (the whole file, front matter included): notes
+are keyed to a byte-identical document, so editing the front matter must invalidate them.
+
+The metadata the split removed is document content, so the page SHOWS it:
+`_front_matter_block(meta)` (`render.py`) emits `<div class="notabene-frontmatter">` around a
+two-column key/value table, every key and value `_esc`-escaped exactly once, rows in the order the
+keys appeared in the file, a nested mapping (which the parser stores as `""`) as an empty value
+rather than `{}`, and `""` when there is no front matter (no empty div, no orphan `<style>`).
+Two constraints shape where and how it lands:
+
+- **It is a SIBLING immediately BEFORE `<article class="markdown-body">`, never inside it.**
+  `annotate.js` anchors notes to nodes INSIDE `.markdown-body`; a node the metadata added ahead of
+  the body text would renumber that tree and silently detach every existing annotation from the
+  paragraph it was written on. Outside the article the metadata is visible without ever becoming
+  part of the annotated document.
+- **Its CSS is an inline `<style>` emitted with the block, not a rule in `assets/styles.css`.**
+  That stylesheet is linked from the pinned release tag, so a rule added there would sit in this
+  checkout and never reach a browser until a new tag is cut — the same reason the mermaid loader
+  builds its tag in JS instead of joining `CDN`. Everything in it goes through the page's own
+  `var(--block-bg)`, `var(--border)`, `var(--muted)`, `var(--fg)` and `var(--code-bg)`, so it
+  follows the light and dark sets in `styles.css` without naming a colour.
 
 **Boot and its call share one inline script** — `render.py` emits `PAGE_BOOT` with
 `window.__notabenePageBoot(mdJs, imgJs);` appended in the same tag (`:547`); no `async`/`defer`, so
@@ -323,8 +357,11 @@ own-asset URLs 404: `--check` WARNS, `--write-sri` exits 1.
 
 `python3 -m unittest discover -s tests` covers the Python side — the asset wiring (including that the
 inlining constants are gone and an unknown option is rejected), the href scanner, the JSON escaping,
-and the SRI rules (`SriTests`: 8 hashes on a default page, 4 under `NOTABENE_ASSET_BASE`) — in ~0.05 s,
-stdlib only. `node --test 'tests/*.test.js'` covers the pure JS: `copyfmt.test.js`
+the SRI rules (`SriTests`: 8 hashes on a default page, 4 under `NOTABENE_ASSET_BASE`), the visible
+metadata block (`FrontMatterVisibleTests`: escaped once, file order, sibling before the article,
+inline themed CSS) and the diagram theme (`MermaidThemeTests`: scheme detection, `themeVariables`
+read from the page's own tokens, the v11 object unwrap before the `typeof` guard, 8/9 SRI) — in
+~0.2 s, stdlib only. `node --test 'tests/*.test.js'` covers the pure JS: `copyfmt.test.js`
 for the pasted block's exact bytes, `client.test.js` for the dictation client's CacheStorage layer,
 remembered language and integrity gate (all under `__test`, no DOM). What has NO unit tests is browser behaviour —
 the selection/Range handling, the workers, the microphone — so drive a real browser for those. Playwright **blocks `file://`**, so serve over http:

@@ -62,12 +62,15 @@ path is how you know which file to edit.
 
 ## What the page renders
 
-A leading YAML front-matter block (`---` … `---`) is parsed, not shown: its
-`title:` key becomes the page title, and the block itself (including a nested
-`metadata:` mapping) is stripped before parsing, so it never appears as text.
-A ```mermaid fenced block renders as a diagram — mermaid is fetched only for a
-document that actually contains one, so an ordinary page carries no extra
-download.
+A leading YAML front-matter block (`---` … `---`) is parsed, not rendered as
+text: its `title:` key becomes the page title, and the rest of the block is
+shown as a compact key/value metadata table above the document in file order —
+so a document's `name:`, `description:`, `license:` or `version:` is visible on
+the page rather than silently dropped. A nested mapping renders with an empty
+value. A ```mermaid fenced block renders as a diagram in the page's own palette
+— its colours are read from the page's CSS variables, so it matches a dark page
+as well as a light one — and mermaid is fetched only for a document that
+actually contains one, so an ordinary page carries no extra download.
 
 ## What you will receive
 
