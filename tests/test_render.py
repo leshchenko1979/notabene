@@ -973,10 +973,13 @@ class HasMermaidTests(unittest.TestCase):
         # not a diagram — the loader must not be fetched for it.
         doc = "```python\ns = '```mermaid'\n```\n"
         self.assertFalse(render._has_mermaid(doc))
-        doc2 = "```markdown\n\n```mermaid\nflowchart TD\n```\n"
-        # the inner ```mermaid closes the ```markdown fence, so this really is
-        # a mermaid fence at top level — but only if the run lengths allow it
-        self.assertIsInstance(render._has_mermaid(doc2), bool)
+        # A longer outer fence keeps an inner ```mermaid line inside it, so
+        # there is no diagram at top level.
+        doc2 = "````markdown\n```mermaid\nflowchart TD\n````\n"
+        self.assertFalse(render._has_mermaid(doc2))
+        # The same shape with tildes.
+        doc3 = "~~~~markdown\n~~~mermaid\nflowchart TD\n~~~~\n"
+        self.assertFalse(render._has_mermaid(doc3))
 
     def test_a_mermaid_fence_after_an_ordinary_one_is_detected(self):
         doc = "```python\nprint(1)\n```\n\n```mermaid\nflowchart TD\n```\n"
