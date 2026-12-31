@@ -1057,6 +1057,120 @@ class MermaidEmitTests(unittest.TestCase):
         self.assertIn("window.__notabeneMermaidArmed", html)
 
 
+class MermaidThemeTests(unittest.TestCase):
+    """The diagram must be painted in the PAGE's palette, not mermaid's light default.
+
+    The page theme lives in `:root` custom properties (with a dark set under
+    `prefers-color-scheme`), so the loader reads them back out of the live page
+    instead of baking a lookalike palette into the emitted JS.
+    """
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+        self.md_path = os.path.join(self.dir, "note.md")
+        self.out_path = os.path.join(self.dir, "out.html")
+
+    def render_md(self, text):
+        with open(self.md_path, "w", encoding="utf-8", newline="") as fh:
+            fh.write(text)
+        rc, out, err = run_main(
+            ["render.py", self.md_path, "--no-open", "--out", self.out_path]
+        )
+        self.assertEqual(rc, 0, f"main() failed: {err}")
+        with open(self.out_path, encoding="utf-8") as fh:
+            return fh.read()
+
+    def loader(self, html):
+        """The emitted lazy-loader script, or "" when the page has none."""
+        m = re.search(r"<script>(\(function\(\)\{try\{if\(window\.__notabeneMermaidArmed.*?)</script>", html, re.DOTALL)
+        return m.group(1) if m else ""
+
+    def test_the_loader_detects_the_scheme_and_maps_the_page_tokens(self):
+        # 13. theme detection via prefers-color-scheme, and the variables read
+        #     back from the live page — not hardcoded hex.
+        js = self.loader(self.render_md(MERMAID_FENCE))
+        self.assertIn("prefers-color-scheme: dark", js)
+        self.assertIn("window.matchMedia", js)
+        self.assertIn("getComputedStyle(document.documentElement)", js)
+        self.assertIn("getPropertyValue", js)
+        self.assertIn("themeVariables", js)
+        # at least three of the mapped names, and the page tokens behind them
+        for name in (
+            "background",
+            "primaryColor",
+            "primaryTextColor",
+            "primaryBorderColor",
+            "secondaryColor",
+            "tertiaryColor",
+            "lineColor",
+            "textColor",
+            "fontFamily",
+        ):
+            with self.subTest(variable=name):
+                self.assertRegex(js, r"\b" + name + r"\s*:")
+        for token in (
+            "--bg",
+            "--fg",
+            "--muted",
+            "--block-bg",
+            "--border-strong",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(f"'{token}'", js)
+        # mermaid's own base theme lines up with the overrides in both schemes
+        self.assertRegex(js, r"theme\s*:\s*dark\s*\?\s*'dark'\s*:\s*'default'")
+        # initialize still runs once, before the first render() call
+        self.assertLess(
+            js.index("window.mermaid.initialize"),
+            js.index("window.mermaid.render('notabene-mermaid-"),
+        )
+
+    def test_a_theme_variable_with_no_stylesheet_falls_back(self):
+        # A page whose stylesheet did not load has empty custom properties. The
+        # fallback argument is what keeps the diagram legible then — one per
+        # token, not a global default.
+        js = self.loader(self.render_md(MERMAID_FENCE))
+        self.assertIn("return v||f;", js)
+        self.assertRegex(js, r"cv\('--bg',dark\?'#[0-9a-f]{6}':'#[0-9a-f]{6}'\)")
+
+    def test_the_v11_object_unwrap_still_precedes_the_typeof_check(self):
+        # 14. the previously fixed bug: mermaid v11's render() resolves to an
+        #     OBJECT whose .svg is the markup. Reversing these two statements
+        #     makes the `typeof svg !== 'string'` guard bail on every diagram.
+        js = self.loader(self.render_md(MERMAID_FENCE))
+        unwrap = js.index("if(res&&typeof res==='object'){svg=res.svg;}")
+        check = js.index("if(typeof svg!=='string'||!svg){return;}")
+        self.assertLess(unwrap, check, "unwrap must run before the typeof guard")
+        self.assertLess(check, js.index("el.innerHTML=svg"))
+        self.assertLess(js.index("el.innerHTML=svg"), js.index("setAttribute('data-processed','1')"))
+        self.assertIn("bindFunctions", js)
+
+    def test_the_sri_count_contract_is_unchanged_by_the_theme(self):
+        # 15. an ordinary page: 8 integrity attributes. A diagram page has one
+        #     MORE because mermaid is fetched lazily; the theme must not add
+        #     any tag of its own.
+        plain = self.render_md("# Title\n\nSome paragraph.\n")
+        self.assertEqual(plain.count('integrity="sha384-'), 8, "4 npm + 4 own")
+        diagram = self.render_md(MERMAID_FENCE)
+        self.assertEqual(diagram.count('integrity="sha384-'), 9, "8 + mermaid")
+        # the lazy tag is built in JS (s.crossOrigin='anonymous'), so only the
+        # 8 static tags carry the attribute
+        self.assertEqual(diagram.count('crossorigin="anonymous"'), 8)
+
+    def test_the_style_block_still_survives_in_both_schemes(self):
+        # The raw-fence fallback must keep working in light AND dark: the
+        # border is a translucent grey that reads on either background and the
+        # text inherits the page colour rather than naming one.
+        html = self.render_md(MERMAID_FENCE)
+        self.assertIn("rgba(127,127,127,.28)", html)
+        self.assertIn(".notabene-mermaid:not([data-processed])", html)
+        style = html[html.index(".notabene-mermaid:not([data-processed])"):]
+        style = style[: style.index("</style>")]
+        self.assertNotIn("color:", style, "the raw fence text inherits the scheme")
+
+
 class PageBootMermaidTests(unittest.TestCase):
     def test_page_boot_turns_a_mermaid_fence_into_a_div(self):
         # 11. text-level assertions, because the fence -> div decision lives

@@ -251,6 +251,42 @@ def _mermaid_block(emit: bool) -> str:
     )
     url_js = _js_json(MERMAID)
     sri_js = _js_json(MERMAID_INTEGRITY)
+    # The theme is derived from the PAGE's own :root custom properties rather
+    # than hardcoded here, because styles.css is linked from a pinned release
+    # tag: a palette tweak lands in the browser long before this script is
+    # re-tagged, and a copy baked into the loader would drift into a lookalike.
+    # The literal after each `||` is only the fallback for an empty variable
+    # (a page whose stylesheet failed to load), so the diagram still renders
+    # legibly instead of with empty colours. `prefers-color-scheme` picks the
+    # fallback set AND mermaid's own base theme, so mermaid's defaults line up
+    # with the overrides in both schemes.
+    theme_js = (
+        "var dark=!!(window.matchMedia&&"
+        "window.matchMedia('(prefers-color-scheme: dark)').matches);"
+        "var init={startOnLoad:false};"
+        "try{"
+        "var cs=getComputedStyle(document.documentElement);"
+        "var cv=function(n,f){var v=(cs.getPropertyValue(n)||'').trim();"
+        "return v||f;};"
+        "init={startOnLoad:false,theme:dark?'dark':'default',themeVariables:{"
+        "background:cv('--bg',dark?'#191919':'#ffffff'),"
+        "primaryColor:cv('--block-bg',dark?'#252525':'#f7f6f3'),"
+        "primaryTextColor:cv('--fg',dark?'#d4d4d2':'#37352f'),"
+        "primaryBorderColor:cv('--border-strong',dark?'#ffffff26':'#37352f2e'),"
+        "secondaryColor:cv('--block-bg',dark?'#252525':'#f7f6f3'),"
+        "secondaryTextColor:cv('--fg',dark?'#d4d4d2':'#37352f'),"
+        "tertiaryColor:cv('--bg',dark?'#191919':'#ffffff'),"
+        "lineColor:cv('--fg',dark?'#d4d4d2':'#37352f'),"
+        "textColor:cv('--muted',dark?'#9b9b98':'#787066'),"
+        # The page's own code stack (assets/styles.css), so the diagram's text
+        # sits in the same face as a `code` span rather than a browser default.
+        "fontFamily:'\\\"SF Mono\\\",ui-monospace,SFMono-Regular,Menlo,"
+        "Consolas,\\\"Liberation Mono\\\",monospace',"
+        "fontSize:'14px'"
+        "}};"
+        "}catch(e){}"
+        "window.mermaid.initialize(init);"
+    )
     # The whole body is wrapped so that no line of it can throw synchronously:
     # a missing DOM, a blocked script or a mermaid that fails to evaluate must
     # all leave the `<pre>`-like text in place, never break the page.
@@ -269,7 +305,7 @@ def _mermaid_block(emit: bool) -> str:
         "s.onload=function(){"
         "try{"
         "if(!window.mermaid||!window.mermaid.render)return;"
-        "window.mermaid.initialize({startOnLoad:false});"
+        + theme_js +
         "var es=document.querySelectorAll('.notabene-mermaid');"
         "for(var i=0;i<es.length;i++){(function(el,n){"
         "var txt=el.textContent||'';"
