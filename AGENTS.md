@@ -37,8 +37,8 @@ the CDN serves `max-age=600` and revalidates (`304`).
 
 | File | Role |
 | --- | --- |
-| `skills/notabene/scripts/render.py` | CLI entry: reads + hashes the markdown, resolves `_display_path`, inlines local images into a lookup map, emits the page whose boot script parses the markdown, opens the browser. Holds `CDN`/`INTEGRITY` (npm SRI), `ASSET_INTEGRITY` (own-asset SRI, pinned tag) and `PINNED_ASSET_BASE`. |
-| `skills/notabene/scripts/pin.py` | Prints the pinned tables (`INTEGRITY` sha384, `EXPECTED` sha256+size, `ASSET_INTEGRITY` sha384), `--write-sri`s the last one from the CDN and `--check`s all three against the origins — the release gate. |
+| `skills/notabene/scripts/render.py` | CLI entry: reads + hashes the markdown, resolves `_display_path`, inlines local images into a lookup map, emits the page whose boot script parses the markdown, opens the browser. Holds `CDN`/`INTEGRITY` (npm SRI), `ASSET_INTEGRITY` (own-asset SRI, pinned tag), `PINNED_ASSET_BASE`, the lazy `MERMAID`/`MERMAID_INTEGRITY` pair, and `split_front_matter()`. |
+| `skills/notabene/scripts/pin.py` | Prints the pinned tables (`INTEGRITY` sha384, `EXPECTED` sha256+size, `ASSET_INTEGRITY` sha384), the `MERMAID` pair, `--write-sri`s the own four from the CDN and `--check`s them all against the origins — the release gate. |
 | `skills/notabene/assets/styles.css` | Document styling, light + dark via `prefers-color-scheme`. |
 | `skills/notabene/assets/annotate.css` | Client annotation layer styling, and the `--anno-*` token set. |
 | `skills/notabene/assets/annotate.js` | Client annotation layer — plain classic-script IIFE, linked from the CDN like every other asset; it is never inlined. |
@@ -66,6 +66,35 @@ crossorigin="anonymous">` by `_cdn_script()` (`:384-389`): `marked@15.0.12` → 
 `window.markedHighlight.markedHighlight`; `marked-gfm-heading-id@4.1.5` →
 `window.markedGfmHeadingId.gfmHeadingId`. `@highlightjs/cdn-assets` is the only working browser build
 of hljs — `highlight.js@11/lib/common.min.js` is broken Terser output full of `require("./core")`.
+
+**Mermaid is a LAZY fifth CDN script and is deliberately NOT one of the four.** `MERMAID` /
+`MERMAID_INTEGRITY` sit BELOW the `INTEGRITY` table (`render.py`) as plain constants, never in
+`CDN` alongside it: every entry in `CDN` is a blocking `<script>` tag on EVERY page, and 2.5 MB
+is not something a doc with no diagram should pay for. `_has_mermaid(md)` (`render.py`) decides
+— a fence whose info string is `mermaid` (backtick or tilde, 3+ chars, optional indent,
+case-insensitive, inside another fence never counts) — and only then does the page emit a
+`.notabene-mermaid` style block plus an inline loader AFTER the boot script, so the divs exist
+when it looks. The loader fetches mermaid dynamically with its SRI, `onerror` leaves the raw
+text visible, and the whole body is wrapped so it cannot throw synchronously.
+`assets/pageBoot.js` turns such a fence into an escaped `<div class="notabene-mermaid">`, and
+its `highlight` callback must return the source untouched for it: `markedHighlight` walks EVERY
+code token BEFORE the renderer runs, so a mermaid fence would otherwise arrive at the renderer
+already escaped-and-highlighted. The `code` renderer returns `false` for everything else, which
+marked's `use()` wrapper turns into the `markedHighlight` result (verified against the pinned
+marked@15 + marked-highlight@2.2.4, not assumed). `pin.py --check` verifies the pair
+(`ok mermaid mermaid`) and exits non-zero on a drifted digest. With a diagram fence the page
+carries **nine** `integrity` attributes instead of eight; `SriTests` counts exactly eight on a
+page WITHOUT one, and that must stay true.
+
+**A leading YAML front-matter block is parsed, never rendered.** `split_front_matter(src)`
+(`render.py`) returns `(meta, body)`: `main()` uses `meta["title"]` for `<title>` and the
+temp-file name when it is non-empty, else the unchanged filename derivation, and hands the BODY
+to the boot payload and `image_map`. The block is recognised ONLY when the opening delimiter is
+the document's first line and a closing `---`/`...` line exists — otherwise `({}, src)`
+byte-identical, because a document that merely STARTS with `---` is how markdown spells a
+horizontal rule plus a setext heading and eating it would delete text. `hash_hex` still hashes
+`raw` (the whole file, front matter included): notes are keyed to a byte-identical document, so
+editing the front matter must invalidate them.
 
 **Boot and its call share one inline script** — `render.py` emits `PAGE_BOOT` with
 `window.__notabenePageBoot(mdJs, imgJs);` appended in the same tag (`:547`); no `async`/`defer`, so

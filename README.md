@@ -117,6 +117,10 @@ because the page always links the tagged bytes.
   not a reprint.
 - **Handles HTML artifacts too.** `nb page.html` opens a page as-is with the same notes and the same
   copy format — useful when an agent hands you an HTML artifact instead of markdown.
+- **YAML front matter is parsed, and ```mermaid fences become diagrams.** A leading `---` block
+  sets the page title from its `title:` key and is never rendered as text; a ```mermaid fenced
+  block draws its diagram, and mermaid (2.5 MB) is fetched only for a document that contains one —
+  an ordinary page downloads nothing extra.
 - **Touch works.** Phone selection turns native handles rather than firing `mouseup`, and the layer
   follows it: the note box opens once the selection stops changing, 16 px textarea, no keyboard
   hints where there is no keyboard.
@@ -134,6 +138,11 @@ other CDN asset:
 | `@highlightjs/cdn-assets@11.13.0` | syntax highlighting in code blocks |
 | `marked-highlight@2.2.4` | wires highlight.js into marked |
 | `marked-gfm-heading-id@4.1.5` | heading `id` slugs |
+
+A fifth script, `mermaid@11.4.1`, is NOT in that table and is not fetched at open: it draws
+```mermaid fences, weighs 2.5 MB, and is requested lazily by an inline loader only on a page whose
+document actually contains a mermaid fence. It too carries SRI (`MERMAID_INTEGRITY` in `render.py`,
+verified by `pin.py --check`).
 
 **The tool's own four assets are fetched too, and pinned with SRI** — subresource integrity, a hash
 the browser checks before it runs the file. `styles.css`, `annotate.css`,
@@ -175,7 +184,9 @@ never dictate on costs nothing this side.
 
 The four parser/highlighter tags are blocking. A rendered Markdown page carries **eight** remote
 references — four npm parser scripts and four of our own. `--no-annotate` leaves five; an injected
-`nb page.html` carries three, since there is no parser to fetch. The tool's own four are always
+`nb page.html` carries three, since there is no parser to fetch. A **ninth** appears only when the
+document has a ```mermaid fence: the 2.5 MB diagram renderer is fetched lazily by an inline loader
+for that page alone, never as a blocking tag, so a doc without a diagram pays nothing for it. The tool's own four are always
 linked from their CDN, never inlined, so a page needs the network for its styling and its annotation
 layer — without a connection it falls back to raw markdown in a `<pre>`, neither rendered nor
 annotatable.

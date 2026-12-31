@@ -60,6 +60,15 @@ path is how you know which file to edit.
 2. Apply the notes to the source markdown, then re-render for the next round —
    notes are keyed to a hash of the source, so an edited doc starts clean.
 
+## What the page renders
+
+A leading YAML front-matter block (`---` … `---`) is parsed, not shown: its
+`title:` key becomes the page title, and the block itself (including a nested
+`metadata:` mapping) is stripped before parsing, so it never appears as text.
+A ```mermaid fenced block renders as a diagram — mermaid is fetched only for a
+document that actually contains one, so an ordinary page carries no extra
+download.
+
 ## What you will receive
 
 ```
