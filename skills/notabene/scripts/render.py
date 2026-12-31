@@ -568,6 +568,69 @@ def split_front_matter(src: str) -> tuple[dict[str, str], str]:
     return meta, "\n".join(body_lines)
 
 
+def _front_matter_block(meta: dict[str, str]) -> str:
+    """The document's metadata as a visible block, or "" when there is none.
+
+    The block is emitted as a SIBLING BEFORE `<article class="markdown-body">`
+    on purpose: annotate.js anchors the user's notes to nodes inside
+    `.markdown-body`, so a node that appears or disappears ahead of the body
+    text would renumber that tree and detach every existing annotation from
+    the paragraph it was written on. Sitting outside the article, the metadata
+    is visible without ever being part of the annotated document.
+
+    Rendered server-side rather than through marked, because the front matter
+    is deliberately NOT in the markdown payload handed to the parser — it is
+    metadata, not body text.
+
+    The CSS is an inline `<style>` emitted with the block, not a rule in
+    assets/styles.css: the page links that stylesheet from a PINNED RELEASE
+    TAG, so a local edit would sit in this checkout and never reach a browser
+    until the tag is cut again. Everything here is expressed in the page's own
+    custom properties (--block-bg, --border, --muted, --fg, --code-bg), so the
+    block follows the light/dark sets in styles.css without naming a colour.
+
+    Keys keep the order they appeared in the file (`split_front_matter` builds
+    an ordered dict); a nested mapping arrives as "" and is shown as an empty
+    value — the key is real, its expansion is not built.
+    """
+    if not meta:
+        return ""
+    rows = "".join(
+        f'<tr><th scope="row">{_esc(k)}</th><td>{_esc(v)}</td></tr>'
+        for k, v in meta.items()
+    )
+    css = (
+        "<style>"
+        # Same measure as .markdown-body (720px + 60px gutters) so the block
+        # lines up with the article text it introduces, and the same 680px
+        # breakpoint the article's own gutter shrinks at.
+        ".notabene-frontmatter{max-width:720px;margin:0 auto;padding:24px 60px 0;"
+        "font-size:.8em;line-height:1.5;overflow-x:auto}"
+        "@media (max-width:680px){.notabene-frontmatter{padding:16px 24px 0}}"
+        ".notabene-frontmatter table{width:100%;border-collapse:collapse;"
+        "background:var(--block-bg);border:1px solid var(--border);border-radius:6px}"
+        ".notabene-frontmatter th,.notabene-frontmatter td{padding:.34em .7em;"
+        "text-align:left;vertical-align:top;border-bottom:1px solid var(--border)}"
+        ".notabene-frontmatter tr:last-child th,.notabene-frontmatter tr:last-child td"
+        "{border-bottom:0}"
+        ".notabene-frontmatter th{width:1%;white-space:nowrap;font-weight:600;"
+        "color:var(--muted);background:var(--code-bg)}"
+        ".notabene-frontmatter td{color:var(--fg);word-break:break-word;"
+        "white-space:pre-wrap;"
+        'font-family:"SF Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,'
+        '"Liberation Mono",monospace}'
+        "@media print{.notabene-frontmatter{max-width:none;padding:0 0 .8em}"
+        ".notabene-frontmatter table{background:none}}"
+        "</style>"
+    )
+    block = (
+        '<div class="notabene-frontmatter">'
+        f"<table>{rows}</table>"
+        "</div>"
+    )
+    return "\n" + css + "\n" + block + "\n"
+
+
 # Pinned to the versions the page was written against (see git history):
 # highlight.js comes from @highlightjs/cdn-assets because
 # `highlight.js/lib/common.min.js` on a CDN is a broken build that calls
@@ -842,6 +905,11 @@ def main(argv: list[str]) -> int:
         # the boot script, so the `.notabene-mermaid` divs it looks for exist
         # by the time it runs.
         mermaid_html = _mermaid_block(_has_mermaid(body))
+        # The metadata block precedes the article as a SIBLING (see
+        # _front_matter_block): the annotated node tree must start at the
+        # article, so nothing here may land inside it. Empty when the document
+        # has no front matter — no stray empty div, no orphan style block.
+        front_matter_html = _front_matter_block(meta)
         html = f"""<!doctype html>
 <html lang="en">
 <head>
@@ -850,7 +918,7 @@ def main(argv: list[str]) -> int:
 <title>{_esc(title)}</title>
 {head_css}
 </head>
-<body data-md-file="{_esc(display_path)}" data-md-hash="{hash_hex}">
+<body data-md-file="{_esc(display_path)}" data-md-hash="{hash_hex}">{front_matter_html}
 <article class="markdown-body"></article>
 {_cdn_script("marked")}
 {_cdn_script("hljs")}

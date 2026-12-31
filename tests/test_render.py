@@ -800,6 +800,128 @@ class FrontMatterRenderTests(unittest.TestCase):
         self.assertIn("A paragraph that must survive.", self.boot_payload(html))
 
 
+class FrontMatterVisibleTests(unittest.TestCase):
+    """The metadata is part of the document, so the page must SHOW it.
+
+    The previous shape of this bug was the opposite one: the `---` block
+    reached marked and rendered as setext text. These tests pin the middle
+    path — parsed, stripped from the markdown payload, and rendered as a
+    compact table that is a SIBLING before the article.
+    """
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+        self.md_path = os.path.join(self.dir, "note.md")
+        self.out_path = os.path.join(self.dir, "out.html")
+
+    def write_md(self, text):
+        with open(self.md_path, "w", encoding="utf-8", newline="") as fh:
+            fh.write(text)
+
+    def render_md(self):
+        rc, out, err = run_main(
+            ["render.py", self.md_path, "--no-open", "--out", self.out_path]
+        )
+        self.assertEqual(rc, 0, f"main() failed: {err}")
+        self.assertEqual(err, "", "a metadata block is not a diagnostic")
+        with open(self.out_path, encoding="utf-8") as fh:
+            return fh.read()
+
+    def block(self, html):
+        """The emitted metadata div, or None."""
+        m = re.search(
+            r'<div class="notabene-frontmatter">.*?</div>', html, re.DOTALL
+        )
+        return m.group(0) if m else None
+
+    def test_the_block_is_emitted_escaped_and_in_file_order(self):
+        # 12. values are HTML-escaped exactly once (a `&` in the file becomes
+        #     `&amp;`, never `&amp;amp;`) and the rows follow the order the
+        #     keys appear in the file, not an alphabetical or dict-sorted one.
+        self.write_md(
+            "---\n"
+            "zeta: last alphabetically\n"
+            "name: A & B <x> \"q\"\n"
+            "license: MIT\n"
+            "---\n"
+            "\n# Heading\n"
+        )
+        html = self.render_md()
+        block = self.block(html)
+        self.assertIsNotNone(block, "no .notabene-frontmatter div in the page")
+        self.assertIn(
+            '<th scope="row">name</th><td>A &amp; B &lt;x&gt; &quot;q&quot;</td>',
+            block,
+        )
+        self.assertNotIn("&amp;amp;", block, "the value must be escaped once")
+        self.assertNotIn("<x>", block)
+        self.assertLess(block.index(">zeta<"), block.index(">name<"))
+        self.assertLess(block.index(">name<"), block.index(">license<"))
+
+    def test_no_front_matter_emits_no_block_and_no_style(self):
+        self.write_md("# Heading\n\nJust text.\n")
+        html = self.render_md()
+        self.assertNotIn("notabene-frontmatter", html)
+        self.assertEqual(
+            html.count("<style>"), 0, "no orphan style block without the block"
+        )
+
+    def test_a_nested_mapping_renders_an_empty_value(self):
+        # 3 again, on the page: the key is real metadata, its expansion is not
+        # built by the parser, so the cell must be empty — not `{}` and not a
+        # crash.
+        self.write_md(
+            "---\ntitle: T\nmetadata:\n  author: x\n  year: 2026\n---\n\n# H\n"
+        )
+        html = self.render_md()
+        block = self.block(html)
+        self.assertIsNotNone(block)
+        self.assertIn('<th scope="row">metadata</th><td></td>', block)
+        self.assertNotIn("{}", block)
+        self.assertNotIn("author", block)
+
+    def test_the_block_is_a_sibling_immediately_before_the_article(self):
+        # annotate.js anchors notes to nodes INSIDE .markdown-body, so the
+        # metadata must not become one of them: it is outside the article, and
+        # nothing but whitespace sits between the two.
+        self.write_md(FM_DOC)
+        html = self.render_md()
+        article_at = html.index('<article class="markdown-body">')
+        block_at = html.index('<div class="notabene-frontmatter">')
+        self.assertLess(block_at, article_at, "block must precede the article")
+        between = html[html.index("</div>", block_at) + len("</div>"):article_at]
+        self.assertEqual(between.strip(), "", f"stray markup between: {between!r}")
+        # ...and it is NOT inside the article.
+        self.assertLess(article_at, html.index("<script", article_at))
+
+    def test_the_block_css_is_inline_and_themed_by_custom_properties(self):
+        # The page links styles.css from a pinned release tag, so a rule added
+        # there would not reach a browser. The style must travel IN the page
+        # and must not name a colour — every paint goes through a var().
+        self.write_md(FM_DOC)
+        html = self.render_md()
+        block_at = html.index('<div class="notabene-frontmatter">')
+        style = html[html.rindex("<style>", 0, block_at):block_at]
+        self.assertIn(".notabene-frontmatter", style)
+        for token in ("--block-bg", "--border", "--muted", "--fg", "--code-bg"):
+            with self.subTest(token=token):
+                self.assertIn(f"var({token})", style)
+        self.assertNotIn("#", style, "no hardcoded hex in the themed block")
+        self.assertIn("@media print", style)
+        self.assertIn("overflow-x:auto", style)
+        # and the tag-pinned stylesheet was deliberately left alone
+        self.assertNotIn("notabene-frontmatter", asset_text("styles.css"))
+
+    def test_the_title_still_comes_from_the_visible_block_s_own_source(self):
+        # The block is display, not the title's input: a document whose title
+        # key carries markup still gets that markup escaped in <title> too.
+        self.write_md("---\ntitle: A <b> & C\n---\n\n# H\n")
+        html = self.render_md()
+        self.assertIn("<title>A &lt;b&gt; &amp; C</title>", html)
+
+
 class SriTests(unittest.TestCase):
     """SRI on the eight remote references of a default markdown page.
 
