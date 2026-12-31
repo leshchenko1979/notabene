@@ -569,6 +569,219 @@ class MainMarkdownTests(unittest.TestCase):
         self.assertEqual(self.extract_hash(html_c), hash_b)
 
 
+# A front-matter block is metadata, never page text. These tests cover the
+# splitter directly AND through render.main(), because the two failure modes
+# are different: a wrong parse loses a title, while an over-eager split eats
+# the top of a document that only looks like front matter.
+
+FM_DOC = (
+    "---\n"
+    "name: demo\n"
+    "description: >\n"
+    "  folded text\n"
+    "title: Real Title From Front Matter\n"
+    "license: MIT\n"
+    "---\n"
+    "\n"
+    "# Heading\n"
+)
+
+
+class SplitFrontMatterTests(unittest.TestCase):
+    def test_a_plain_block_is_split_off_and_never_reaches_the_body(self):
+        # 1. front matter stripped: no key line leaks into the body, the
+        #    heading survives, and neither delimiter is retained.
+        meta, body = render.split_front_matter(FM_DOC)
+        self.assertEqual(meta["name"], "demo")
+        self.assertEqual(meta["license"], "MIT")
+        self.assertFalse(body.lstrip().startswith("---"))
+        self.assertNotIn("name: demo", body)
+        self.assertNotIn("---", body)
+        self.assertTrue(body.startswith("# Heading"), f"body: {body!r}")
+
+    def test_folded_block_scalar_joins_its_lines_with_one_space(self):
+        # 2. the exact case the parent confirmed: `description: >` plus two
+        #    two-space-indented lines is ONE line, joined by a single space.
+        meta, _ = render.split_front_matter(
+            "---\ndescription: >\n  folded text\n  second line\n---\n\n# H\n"
+        )
+        self.assertEqual(meta["description"], "folded text second line")
+
+    def test_literal_block_scalar_keeps_its_newlines(self):
+        meta, _ = render.split_front_matter(
+            "---\nbody: |\n  one\n  two\n---\n\nx\n"
+        )
+        self.assertEqual(meta["body"], "one\ntwo")
+
+    def test_a_nested_mapping_is_tolerated_and_stored_as_empty(self):
+        # 3. `metadata:` with indented children must not raise, must not build
+        #    a dict, and must not leave those lines in the body.
+        meta, body = render.split_front_matter(
+            "---\ntitle: T\nmetadata:\n  author: x\n  year: 2026\n---\n\n# H\n"
+        )
+        self.assertEqual(meta["metadata"], "")
+        self.assertEqual(meta["title"], "T")
+        self.assertNotIn("author", body)
+        self.assertNotIn("author", "".join(meta.values()))
+        self.assertEqual(body.lstrip(), "# H\n")
+
+    def test_a_document_with_no_front_matter_is_returned_identical(self):
+        # 4. byte-identical, so a caller can pass a plain document straight on.
+        src = "# Heading\n\nJust text.\n"
+        self.assertEqual(render.split_front_matter(src), ({}, src))
+        # a body that mentions --- on a later line is not front matter either
+        later = "# Heading\n\n---\n\nname: not front matter\n---\n"
+        self.assertEqual(render.split_front_matter(later), ({}, later))
+
+    def test_a_document_that_starts_with_a_dash_line_but_never_closes_is_kept(self):
+        # 5. the dangerous case: `---` is how markdown spells a horizontal
+        #    rule and a setext heading underline. With no closing delimiter
+        #    the whole document — including the `---` — must come back.
+        for src in (
+            "---\n\nA horizontal rule and a paragraph.\n",
+            "---\nname: no closing delimiter\n# Heading\n",
+            "---\n",
+        ):
+            with self.subTest(src=src):
+                self.assertEqual(render.split_front_matter(src), ({}, src))
+
+    def test_crlf_front_matter_parses(self):
+        # 6. a Windows checkout must parse and still strip cleanly.
+        meta, body = render.split_front_matter(
+            "---\r\ntitle: CRLF Title\r\nname: demo\r\n---\r\n\r\n# Heading\r\n"
+        )
+        self.assertEqual(meta["title"], "CRLF Title")
+        self.assertEqual(meta["name"], "demo")
+        self.assertNotIn("---", body)
+        self.assertNotIn("title:", body)
+
+    def test_quoted_values_lose_their_quotes(self):
+        meta, _ = render.split_front_matter(
+            "---\nsingle: 'quoted'\ndouble: \"also quoted\"\n---\n\nx\n"
+        )
+        self.assertEqual(meta["single"], "quoted")
+        self.assertEqual(meta["double"], "also quoted")
+
+    def test_keys_are_lowercased_and_comments_and_blank_lines_skipped(self):
+        meta, _ = render.split_front_matter(
+            "---\n# a comment\n\nTITLE: Mixed Case\n  \n---\n\nx\n"
+        )
+        self.assertEqual(meta["title"], "Mixed Case")
+        self.assertNotIn("# a comment", "".join(meta.keys()))
+
+    def test_a_malformed_line_is_skipped_not_fatal(self):
+        meta, body = render.split_front_matter(
+            "---\ntitle: T\nthis line has no colon\n: nameless\nname: demo\n---\n\n# H\n"
+        )
+        self.assertEqual(meta["title"], "T")
+        self.assertEqual(meta["name"], "demo")
+        self.assertTrue(body.startswith("# H"))
+
+    def test_a_closing_dots_delimiter_also_closes_the_block(self):
+        meta, body = render.split_front_matter(
+            "---\ntitle: Dots Close\n...\n\n# H\n"
+        )
+        self.assertEqual(meta["title"], "Dots Close")
+        self.assertTrue(body.startswith("# H"))
+
+    def test_at_most_one_leading_blank_line_is_removed_from_the_body(self):
+        # one blank line after the delimiter is the convention and is dropped;
+        # a second one is document content and must survive.
+        _, body = render.split_front_matter("---\nk: v\n---\n\n\n# H\n")
+        self.assertEqual(body, "\n# H\n")
+
+
+class FrontMatterRenderTests(unittest.TestCase):
+    """The split end-to-end: what the page gets, and what it keeps hashing."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+        self.md_path = os.path.join(self.dir, "note.md")
+        self.out_path = os.path.join(self.dir, "out.html")
+
+    def write_md(self, text):
+        with open(self.md_path, "w", encoding="utf-8", newline="") as fh:
+            fh.write(text)
+
+    def render_md(self):
+        rc, out, err = run_main(
+            ["render.py", self.md_path, "--no-open", "--out", self.out_path]
+        )
+        self.assertEqual(rc, 0, f"main() failed: {err}")
+        with open(self.out_path, encoding="utf-8") as fh:
+            return fh.read()
+
+    def boot_payload(self, html):
+        """The markdown string handed to __notabenePageBoot, JSON-decoded."""
+        m = re.search(r"__notabenePageBoot\((\".*?\"),\{", html)
+        self.assertIsNotNone(m, "no boot call in the page")
+        return json.loads(m.group(1))
+
+    def test_the_boot_payload_has_the_body_and_no_front_matter_keys(self):
+        self.write_md(FM_DOC)
+        html = self.render_md()
+        payload = self.boot_payload(html)
+        self.assertNotIn("name: demo", payload)
+        self.assertNotIn("folded text", payload)
+        self.assertNotIn("---", payload)
+        self.assertIn("# Heading", payload)
+
+    def test_title_from_front_matter_lands_in_the_title_tag(self):
+        # 7. a front-matter `title:` wins over the filename-derived one.
+        self.write_md(FM_DOC)
+        html = self.render_md()
+        self.assertIn("<title>Real Title From Front Matter</title>", html)
+
+    def test_without_a_title_key_the_filename_fallback_is_unchanged(self):
+        self.write_md("---\nname: no title here\n---\n\n# Heading\n")
+        html = self.render_md()
+        self.assertIn("<title>note</title>", html, "filename minus extension")
+
+    def test_an_empty_title_key_falls_back_to_the_filename(self):
+        self.write_md("---\ntitle:\n---\n\n# Heading\n")
+        html = self.render_md()
+        self.assertIn("<title>note</title>", html)
+
+    def test_a_plain_document_is_untouched_by_front_matter_handling(self):
+        self.write_md("# Title\n\nJust a paragraph.\n")
+        html = self.render_md()
+        payload = self.boot_payload(html)
+        self.assertEqual(payload, "# Title\n\nJust a paragraph.\n")
+        self.assertIn("<title>note</title>", html)
+
+    def test_hash_hex_still_hashes_the_whole_file_including_front_matter(self):
+        # 10. notes are keyed to a byte-identical document. Two files that
+        #     differ ONLY in their front matter must hash differently — and
+        #     the recorded hash must be the sha256 of the raw bytes, not of
+        #     the stripped body.
+        self.write_md("---\ntitle: A\n---\n\n# Heading\n")
+        html_a = self.render_md()
+        hash_a = self._hash(html_a)
+        with open(self.md_path, "rb") as fh:
+            self.assertEqual(hash_a, hashlib.sha256(fh.read()).hexdigest()[:16])
+
+        self.write_md("---\ntitle: B\n---\n\n# Heading\n")
+        html_b = self.render_md()
+        hash_b = self._hash(html_b)
+        self.assertNotEqual(hash_a, hash_b)
+        with open(self.md_path, "rb") as fh:
+            self.assertEqual(hash_b, hashlib.sha256(fh.read()).hexdigest()[:16])
+
+    def _hash(self, html):
+        m = re.search(r'data-md-hash="([0-9a-f]+)"', html)
+        self.assertIsNotNone(m, "no data-md-hash in the page")
+        return m.group(1)
+
+    def test_a_dangerous_unclosed_dash_block_still_renders_its_text(self):
+        # The unclosed `---` is a horizontal rule: the paragraph after it must
+        # reach the parser, not be swallowed as front matter.
+        self.write_md("---\n\nA paragraph that must survive.\n")
+        html = self.render_md()
+        self.assertIn("A paragraph that must survive.", self.boot_payload(html))
+
+
 class SriTests(unittest.TestCase):
     """SRI on the eight remote references of a default markdown page.
 

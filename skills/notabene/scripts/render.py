@@ -311,6 +311,113 @@ def image_map(md: str, md_dir: str) -> dict[str, str]:
     return out
 
 
+_BOM = "\ufeff"
+_FM_KEY_RE = re.compile(r"^([^\s:#][^:]*):(.*)$")
+
+
+def _parse_front_matter_block(block: list[str]) -> dict[str, str]:
+    """Flat key/value pairs from the lines between the `---` delimiters.
+
+    Only the subset a page actually needs is parsed: `key: value`, quoted
+    values, a `>`/`|` block scalar, and a key whose value is only a nested
+    mapping (stored as "" — never built into a dict, because nothing on the
+    page reads one). A line outside that shape is skipped rather than fatal:
+    this is document metadata and a syntax quirk must never stop a render.
+    """
+    meta: dict[str, str] = {}
+    i = 0
+    n = len(block)
+    while i < n:
+        line = block[i].rstrip()
+        i += 1
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if line[:1] in (" ", "\t"):
+            continue  # an indented line with no key above it
+        m = _FM_KEY_RE.match(line)
+        if not m:
+            continue  # malformed: skipped, not fatal
+        key = m.group(1).strip().lower()
+        if not key:
+            continue
+        raw_val = m.group(2).strip()
+        # More-indented (or blank) lines belong to this key — either the body
+        # of a block scalar or a nested mapping we deliberately do not build.
+        tail: list[str] = []
+        while i < n and (not block[i].strip() or block[i][:1] in (" ", "\t")):
+            tail.append(block[i].rstrip())
+            i += 1
+        if raw_val in (">", "|"):
+            meta[key] = _block_scalar(raw_val, tail)
+        elif raw_val == "":
+            meta[key] = ""  # nested mapping (or nothing): keep the key, no dict
+        else:
+            val = raw_val
+            if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
+                val = val[1:-1]
+            meta[key] = val.strip()
+    return meta
+
+
+def _block_scalar(indicator: str, lines: list[str]) -> str:
+    """The value of a `>` (folded) or `|` (literal) block scalar.
+
+    The block's own indentation is removed from every line first, then leading
+    and trailing blank lines are dropped: `>` joins the rest with a single
+    space, `|` keeps the newlines.
+    """
+    nonblank = [ln for ln in lines if ln.strip()]
+    if not nonblank:
+        return ""
+    indent = min(len(ln) - len(ln.lstrip()) for ln in nonblank)
+    dedented = [ln[indent:] if ln.strip() else "" for ln in lines]
+    while dedented and not dedented[0].strip():
+        dedented.pop(0)
+    while dedented and not dedented[-1].strip():
+        dedented.pop()
+    if indicator == ">":
+        return " ".join(ln.strip() for ln in dedented if ln.strip())
+    return "\n".join(dedented).strip()
+
+
+def split_front_matter(src: str) -> tuple[dict[str, str], str]:
+    """Split a leading `---` front-matter block off a markdown document.
+
+    Returns `(meta, body)` where `meta` is the parsed flat block and `body` is
+    the rest of the document with the block — delimiters included — gone.
+
+    The block is recognised ONLY when the opening delimiter is the very first
+    line (`---`, trailing whitespace tolerated) AND a closing `---` or `...`
+    line exists. Everything else returns `({}, src)` byte-identical, because a
+    document that merely STARTS with `---` is also how markdown spells a
+    horizontal rule and a setext heading: eating the top of such a document
+    would silently delete its text. Never raises.
+    """
+    text = src[1:] if src.startswith(_BOM) else src
+    lines = text.split("\n")
+    if lines[0].rstrip() != "---":
+        return {}, src
+    close = -1
+    for i in range(1, len(lines)):
+        if lines[i].strip() in ("---", "..."):
+            close = i
+            break
+    if close == -1:
+        return {}, src
+    try:
+        meta = _parse_front_matter_block(lines[1:close])
+    except Exception:  # pragma: no cover — a parser bug must not stop a render
+        meta = {}
+    body_lines = lines[close + 1:]
+    # The convention puts one blank line between the block and the text; drop
+    # at most that one, so a document that really opens with blank lines keeps
+    # them.
+    if body_lines and not body_lines[0].strip():
+        body_lines = body_lines[1:]
+    return meta, "\n".join(body_lines)
+
+
 # Pinned to the versions the page was written against (see git history):
 # highlight.js comes from @highlightjs/cdn-assets because
 # `highlight.js/lib/common.min.js` on a CDN is a broken build that calls
@@ -484,10 +591,20 @@ def main(argv: list[str]) -> int:
 
     src = raw.decode("utf-8", "replace")
     md_dir = os.path.dirname(resolved_file)
+    # A leading `---` front-matter block is DOCUMENT METADATA, not text: it
+    # sets the page title and never reaches the parser. `hash_hex` below stays
+    # a hash of `raw`, the whole file with the block, on purpose — notes are
+    # keyed to a byte-identical document, and editing the front matter changes
+    # the document.
+    meta, body = split_front_matter(src)
 
     display_path, _ = _display_path(file_arg)
     name = os.path.basename(file_arg)
-    title = re.sub(r"\.[^.]+$", "", name)
+    title = (meta.get("title") or "").strip() or re.sub(r"\.[^.]+$", "", name)
+    # A front-matter title is document content, so unlike a filename it can
+    # carry a path separator. <title> keeps the document's own string; only the
+    # temp-file name is neutralised.
+    title_file = re.sub(r"[/\\]", "_", title)
 
     # Notes are restored only against a byte-identical document, so the source
     # hash is the storage key: edit the doc and the old notes are stale by
@@ -542,8 +659,8 @@ def main(argv: list[str]) -> int:
         # Both payloads are JS string/object literals in the page: `<-escaped
         # so a `</script>` (or `<!--`) in the document or a path cannot end
         # the script.
-        md_js = _js_json(src)
-        img_js = _js_json(image_map(src, md_dir))
+        md_js = _js_json(body)
+        img_js = _js_json(image_map(body, md_dir))
         boot = f"{PAGE_BOOT}\nwindow.__notabenePageBoot({md_js},{img_js});"
         head_css = (
             f'<link rel="stylesheet" href="{ASSET_BASE}styles.css"'
@@ -590,7 +707,7 @@ def main(argv: list[str]) -> int:
         else:
             dest = os.path.join(
                 tempfile.mkdtemp(prefix="nb-"),
-                f"{title or 'preview'}.html",
+                f"{title_file or 'preview'}.html",
             )
         write = True
 
