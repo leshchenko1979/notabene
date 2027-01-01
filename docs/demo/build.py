@@ -2,6 +2,7 @@ import glob, os, shutil, subprocess, wave, struct
 
 WEBM = "../assets/recording.webm"
 W, H, FPS, SR = 720, 450, 24, 48000
+BAR, OH = 46, 450+46   # caption strip lives BELOW the frame, never over it
 TMP = "seg13"; shutil.rmtree(TMP, ignore_errors=True); os.makedirs(TMP)
 
 # ── what the recording actually shows ─────────────────────────────────
@@ -120,8 +121,12 @@ assert BY["armed"]["o"] >= load_end - 1e-6, "armed pause starts before the downl
 
 def enc(name, args, n, pre, cap):
     out = os.path.join(TMP, name)
-    vf = ((pre+",") if pre else "") + "scale=%d:%d:flags=lanczos,fps=%d,setsar=1" % (W,H,FPS)
-    fc = "[0:v]%s[v0];[v0][1:v]overlay=0:0:format=auto,format=yuv420p[v]" % vf
+     # The caption PNG is a 720x46 strip. Overlaid at y=0 on the 720x450 frame it
+     # covered the page — including the notes panel's Copy button, which sits at
+     # the very bottom of the fixed panel, so the "Copied" flip was invisible.
+     # Pad the frame to OH and overlay at y=H: the strip lands under the content.
+    vf = ((pre+",") if pre else "") + "scale=%d:%d:flags=lanczos,pad=%d:%d:0:0:color=0x0b0d11,fps=%d,setsar=1" % (W,H,W,OH,FPS)
+    fc = "[0:v]%s[v0];[v0][1:v]overlay=0:%d:format=auto,format=yuv420p[v]" % (vf, H)
     subprocess.run(["ffmpeg","-y","-hide_banner","-loglevel","error"]+args+[
         "-loop","1","-i",cap,"-filter_complex",fc,"-map","[v]",
         "-frames:v",str(n),"-c:v","libx264","-crf","23","-preset","slow",

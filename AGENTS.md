@@ -410,28 +410,29 @@ element boundaries** (inside `<code>` to inside `<strong>`) and check the clipbo
   forces the dark palette.
 - **`docs/demo.mp4`** is `docs/demo/record.py` driving a real Chromium at `assets/architecture.html` with
   `--use-file-for-fake-audio-capture=<16 kHz mono wav>` (the clip padded with 8 s of silence so the
-  capture device does not replay it). The shipped cut is **30.46 s at 720x450 with an aac track**,
+  capture device does not replay it). The shipped cut is **31.71 s at 720x496 with an aac track**,
   built by `docs/demo/build.py` — machine stills for both terminals, the recorded webm for the page, and
-  four burned-in captions (cap0/1/2/3.png) over every frame. It opens on the **problem**, not the
+  four burned-in captions (cap0/1/2/3.png) in a 46 px strip **under** every frame. It opens on the **problem**, not the
   tool: `cold_000..165` at 20 fps show the same request typed by hand — the typo `architecure`
   corrected by backspace, then ` near the retry bit?` offered as a location, then a full
   backspace-hold back to an empty prompt (8.3 s, one tick per keystroke). Then the loop:
   `tui_ask`/`tui_ask_off` blink (0.6 s) → `typ_00..25` type `/notabene architecture.md` one glyph per
   frame, a key tick each → **`think_00..05` the agent working after Enter: reading
-  `skills/notabene/SKILL.md`, rendering, opening the page** → webm 12.46-16.88 the page, the drag
-  across "A failed batch leaves …" and **the composer opening by itself: no pill, nothing clicked** →
-  **the speech model downloading 10 %→100 %** → **"Starting the model"** → **a 0.5 s armed pause on
-  `composer_open.png`: mic red, note box empty, nothing happening** → **voice starts 17.38**, text
-  **one full second behind it at 18.42** → a hold for the pause between sentences → sentence two
-  22.29-23.79 → a still of the settled transcript → 25.17 Add note → the notes panel slides in at
-  25.50 → Copy and the toast → `tui_wait` holding on an **empty command line** → `tui_after` with the
-  copied block pasted into that prompt.
+  `skills/notabene/SKILL.md`, rendering, opening the page** → webm 12.46-18.04 the page (front matter
+  and the mermaid flowchart), the drag across "A failed batch leaves …" and **the composer opening by
+  itself: no pill, nothing clicked** → **the speech model downloading 10 %→100 %** →
+  **"Starting the model"** → **a 0.5 s armed pause on `composer_open.png`: mic red, note box empty,
+  nothing happening** → **voice starts 18.54**, text **one full second behind it at 19.58** → a hold
+  for the pause between sentences → sentence two 23.46-25.04 → a still of the settled transcript →
+  25.96 Add note → the notes panel slides in at 26.75 → Copy at 27.48 and the `✓ Copied` flip →
+  `tui_wait` holding on an **empty command line** → `tui_after` with the copied block pasted into
+  that prompt.
 - **The video is rebuilt from the repo, not from a scratch directory.** `docs/demo/` holds the recipe
   and its inputs: `make.sh` runs `panels.py` (both terminals, the typed command, the agent's thinking),
   `cold.py` (the opening struggle, 166 frames + a keystroke-tick list), `captions.py` (the four bands)
   and `build.py` (segment assembly, audio mix, mux), all from `assets/` — `recording.webm` (the real
   Chromium take), `voice.ogg` (the microphone clip), the two synthesized click samples. `sh make.sh`
-  takes ~20 s and reproduces `docs/demo.mp4` **byte-for-byte** (sha256 `7d64b19d…`, re-verified from
+  takes ~20 s and reproduces `docs/demo.mp4` **byte-for-byte** (sha256 `1c7e00e9…`, re-verified from
   a clean `work/`). `record.py` writes the capture into `assets/rec/` (gitignored) and moves the take
   to `assets/recording.webm`; it never wipes `assets/`, where the voice clip, clicks and page source
   live. `make.sh` runs inside `work/`, so it copies the result to **`../../demo.mp4`** — `../demo.mp4`
@@ -440,7 +441,7 @@ element boundaries** (inside `<code>` to inside `<strong>`) and check the clipbo
   committed. Nothing generated is committed except the final mp4.
 - **The captions change on the phase they name, not near it.** cap0 (the question) holds the whole
   cold open; cap1 flips at **8.29** as the question ends and the terminal returns; cap2 at **12.46**,
-  the frame the page replaces the terminal; cap3 at **25.50**, the frame the notes panel slides in
+  the frame the page replaces the terminal; cap3 at **26.75**, the frame the notes panel slides in
   (webm 18.25, one frame of tolerance). A caption stamped per SEGMENT is only aligned if its
   segment boundary IS the phase boundary, so every edge is a separate segment, not a caption swap
   mid-clip.

@@ -10,9 +10,9 @@ CAPS = [("?", "Struggling to give feedback on agent generated docs?"),
         ("3", "Copy the result and paste it to the agent")]
 BAR = 46
 for i, (badge, txt) in enumerate(CAPS):
-    img = Image.new("RGBA", (W,H), (0,0,0,0)); d = ImageDraw.Draw(img)
-    top = H-BAR
-    d.rectangle([0, top, W, H], fill=BG)
+    img = Image.new("RGBA", (W,BAR), (0,0,0,0)); d = ImageDraw.Draw(img)
+    top = 0
+    d.rectangle([0, top, W, BAR], fill=BG)
     d.rectangle([0, top, W, top+3], fill=ACC+(255,))
     bw = d.textlength(badge, font=FN)+16
     d.rounded_rectangle([20, top+14, 20+bw, top+34], radius=9, fill=ACC+(255,))
