@@ -134,10 +134,14 @@ Two constraints shape where and how it lands:
 `window.__notabenePageBoot(mdJs, imgJs);` appended in the same tag (`:547`); no `async`/`defer`, so
 order is parsing order and the article must be populated before `annotate.js` runs.
 
+**The tag is `v1.0.2`.** `v1.0.1` predates the label-escape pass and the note locators, so its
+`annotate.js` has neither; `pin.py --check` fails a table that names the older bytes, because the
+page links the tag and the browser hashes what the tag serves.
+
 **The page's own four assets are linked, not inlined, by default** — `styles.css`, `annotate.css`,
 `annotate.js`, `tinyasr-client.js` as `<link>`/`<script src>` at `ASSET_BASE` (`:548-564`;
 html mode `:528-534`), default `PINNED_ASSET_BASE` =
-`https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@1.0.1/skills/notabene/assets/` (`:72-74`),
+`https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@1.0.2/skills/notabene/assets/` (`:72-74`),
 overridable wholesale with `NOTABENE_ASSET_BASE` (must include the asset path).
 
 **SRI asymmetry, deliberate.** The four npm tags ALWAYS carry `integrity`+`crossorigin` (immutable

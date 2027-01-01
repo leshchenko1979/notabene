@@ -70,7 +70,7 @@ PAGE_BOOT = _read_asset("pageBoot.js")
 # for @v1.0.0, @1.0.0, @v1.0.1, @1.0.1 and @main); the bare form is kept for
 # consistency with the release tags' numeric version.
 PINNED_ASSET_BASE = (
-    "https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@1.0.1/skills/notabene/assets/"
+    "https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@1.0.2/skills/notabene/assets/"
 )
 ASSET_BASE = os.environ.get("NOTABENE_ASSET_BASE") or PINNED_ASSET_BASE
 
@@ -928,8 +928,8 @@ INTEGRITY = {
 ASSET_INTEGRITY = {
     "styles.css": "sha384-+XT6WkD5GInMiBINdl1yVPIKmOKRA5sum6x0bIKU3MQE2BBrHvpjmG8n/E9yInDA",
     "annotate.css": "sha384-TKCXqfaPSQSqo0StJPcZK30NY56DJnZBcA32KSUtabJL0wf4LuOLqxEVoeahPDVT",
-    "annotate.js": "sha384-dnPdxkRVYgF3lDRgEUeIXRML5HCItLejDSTqEZ1APIJzHjYkj0gHpO1dKRkycy/N",
-    "tinyasr-client.js": "sha384-EdCo2IlvJOfGmnX7pnGjccte/syJPXvGof+faWxN1Trur/4nk0N/a/jWPwCW+xNf",
+    "annotate.js": "sha384-GY+/vi8sFR6fwYPlYMoELpqWHrvfxZbiNR4L6MdGYlm038D7tiB/869R9m6eG/hl",
+    "tinyasr-client.js": "sha384-VM6dOu87nSNQ3Y7PVwfz/Hg5EQN2VVJgnVi0bpShAvm7ImevpX+ADxWNjvz1+e/X",
 }
 
 # Mermaid renders ```mermaid fences. It is 2.5 MB, so it is NEVER emitted on a

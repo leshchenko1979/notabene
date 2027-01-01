@@ -97,7 +97,7 @@ symlinks above (`nb`, or `notabene` for the long name, both the same script) mak
 edits live with no install step. That covers `render.py` **only**: the five assets are always
 fetched from the pinned CDN tag, so editing `annotate.js` in your checkout changes nothing in the
 browser — point `NOTABENE_ASSET_BASE` at your copy to serve those locally. Keep `render.py` executable — it has a shebang, and the symlink
-path breaks without it. `git clone --branch v1.0.1` is the tag everything is pinned to; a checkout
+path breaks without it. `git clone --branch v1.0.2` is the tag everything is pinned to; a checkout
 ahead of it puts your local assets and the CDN's out of step, which is expected and harmless,
 because the page always links the tagged bytes.
 
@@ -154,7 +154,7 @@ palette instead of mermaid's default light one.
 **The tool's own four assets are fetched too, and pinned with SRI** — subresource integrity, a hash
 the browser checks before it runs the file. `styles.css`, `annotate.css`,
 `annotate.js` and `tinyasr-client.js` are linked from
-`https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@1.0.1/skills/notabene/assets/` — the release
+`https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@1.0.2/skills/notabene/assets/` — the release
 tag, not `@main` — and each `<link>` / `<script src>` carries an `integrity="sha384-…"` hash and
 `crossorigin="anonymous"`. Those digests are a checked-in table (`ASSET_INTEGRITY` in
 `render.py`) of the bytes the tag actually serves, so rendering never hashes your checkout: edit
@@ -326,7 +326,7 @@ Point your harness at `skills/notabene/SKILL.md` however it discovers skills —
 markdown, no harness-specific glue.
 
 ## Releasing (maintainers)
-The default asset base is a version (`1.0.1`), not `@main`, and the `ASSET_INTEGRITY` table for the
+The default asset base is a version (`1.0.2`), not `@main`, and the `ASSET_INTEGRITY` table for the
 tool's own four plus the sha256 table in `tinyasr-client.js` are only correct while the hashes match
 what the origins serve. Cutting a release therefore means three steps, not one:
 
@@ -365,7 +365,7 @@ docs you or your agent wrote; think twice before running `nb` on someone else's.
 
 The asset path is the other half and it is easy to miss: a rendered page executes **eight** remote
 scripts and stylesheets, four of them ours. The four npm parser scripts are pinned by version and
-SRI; the tool's own four by version `1.0.1` and an SRI table of the tagged bytes. The **five**
+SRI; the tool's own four by version `1.0.2` and an SRI table of the tagged bytes. The **five**
 dictation fetches behind `tinyasr-client.js` cannot carry SRI — `<script integrity>` does not cover
 `fetch()` — so the client hashes them by sha256 instead (see *What the page downloads* above).
 `NOTABENE_ASSET_BASE` drops SRI
