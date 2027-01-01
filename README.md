@@ -26,6 +26,22 @@ One Python 3 script with no build step: the markdown is parsed in the page from 
 there is nothing to `pip install` and nothing to run but `nb <file.md>`. The page needs a network
 connection for its styling and annotation layer; offline it falls back to raw markdown in a `<pre>`.
 
+[![Annotate a document, then paste the notes into your agent](docs/demo-poster.webp)](docs/demo.mp4)
+
+*30 seconds, real microphone clip: it opens on the struggle — the same request typed by hand,
+mistyped, erased — then **1** ask the skill for the page, **2** select the sentence and dictate the
+note, **3** copy the result and paste it into your agent.*
+
+### What the note buys you
+
+| What you are comparing | Describing it in chat | Pointing at it with notabene |
+| --- | --- | --- |
+| **The location** | a description you type and hope survives | the quote plus its heading, or its table row × column, or its node |
+| **The quote** | retyped, and it drifts | read out of the DOM you selected in |
+| **A long paragraph** | arrives as a wall of text | a locator: first 150 chars, ` … `, last 70 |
+| **Notes you left yesterday** | scrollback | restored on reload, keyed to the source bytes |
+| **Dictation** | audio to somebody's server | tinyasr in WebAssembly, on your machine |
+
 ## Install
 ### As a Claude Code plugin (one line)
 
@@ -75,8 +91,13 @@ for skills, and point it at the checkout.
 
 ### Then, either way
 
+Two commands and you are reviewing:
+
 ```sh
 nb docs/architecture.md                                         # opens the page in your browser
+```
+
+```sh
 nb docs/architecture.md --no-open --out /tmp/annotate/spec.html # prints the path instead
 ```
 
@@ -233,12 +254,6 @@ annotatable, since the annotation layer is a CDN request too.
   (absolute if the file was outside it), so the agent knows exactly which file to act on. A note
   under no heading at all is emitted as `(no section)`. The whole UI follows
   `prefers-color-scheme`.
-
-[![Annotate a document, then paste the notes into your agent](docs/demo-poster.webp)](docs/demo.mp4)
-
-*30-second captioned [video](docs/demo.mp4) with the real microphone clip: it opens on the struggle —
-the same request typed by hand, mistyped, erased — then **1** ask the skill for the page, **2** select
-the sentence and dictate the note, **3** copy the result and paste it into your agent.*
 
 ## Persistence
 Notes are saved to `localStorage`, keyed by a hash of the **markdown source** rather than the file
