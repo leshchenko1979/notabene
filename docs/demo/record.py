@@ -55,6 +55,22 @@ def main():
         page.wait_for_selector("h1")
         page.wait_for_selector(".anno-fab", timeout=30000)
         mark("page ready, .anno-fab present")
+        # The page carries a ```mermaid diagram that renders asynchronously:
+        # render.py emits a lazy loader, so the SVG arrives from the CDN AFTER
+        # the boot script and REPLACES the <pre>-like source text, which changes
+        # the document height. Dragging while that is still in flight puts the
+        # mouse on text that is no longer there — the drag lands on nothing and
+        # the composer never opens. Wait for the diagram to settle (or for it to
+        # never arrive) before the page is scrolled and measured.
+        try:
+            page.wait_for_function(
+                "() => { const m = document.querySelector('.notabene-mermaid');"
+                " return !m || m.hasAttribute('data-processed'); }",
+                timeout=30000,
+            )
+            mark("mermaid diagram painted (or absent)")
+        except Exception as e:
+            print("MERMAID-WAIT TIMEOUT:", type(e).__name__)
         time.sleep(1.2)
 
         # ── in-page timeline recorder ────────────────────────────────────

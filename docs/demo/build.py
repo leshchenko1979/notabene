@@ -5,21 +5,26 @@ W, H, FPS, SR = 720, 450, 24, 48000
 TMP = "seg13"; shutil.rmtree(TMP, ignore_errors=True); os.makedirs(TMP)
 
 # ── what the recording actually shows ─────────────────────────────────
-# Times below are read off assets/recording.webm (1280x800, 25 fps, 20.36 s)
-# frame by frame — ffmpeg a still at T and look at it. record.py prints the
-# same beats on its own clock with a TL/PAGE line per event, so a re-record
-# can be re-measured without guessing:
-#   0.28  page painted            1.68  scrolled to the Error rate table
-#   3.56-3.80  the drag across "A failed batch leaves …"
-#   3.92  the composer opens BY ITSELF (there is no pill and nothing is clicked)
-#   3.96  the mic button reads "Stop" with the red dot, dictation already running
-#   4.32  "Loading the speech engine…"   4.40-5.20  download 0 % -> 100 %
-#   7.00  "Starting the model…"          9.36 first transcript chunk
-#   11.48 / 14.20 / 15.84  the rest of the transcript
-#   16.05 Stop pressed -> "Transcribing…" 16.88 label back to "Dictate"
-#   17.86 Add note clicked                17.94 the notes panel slides in
-#   18.88 Copy clicked                    18.96 "Copied — paste into your agent"
+# Times below are read off assets/recording.webm (1280x800, 25 fps, 21.20 s,
+# 530 frames) — a still at T, or OCR of one with tesseract. record.py prints the
+# same beats on its own clock with a TL/PAGE line per event, so a re-record can
+# be re-measured without guessing (this take: /tmp/record-new.log — TL/PAGE runs
+# ~0.2 s ahead of the video's own timestamps, the cut uses the video clock):
+#   0.04  page painted           1.08  the mermaid flowchart paints
+#   2.52  scrolled to the Error rate table
+#   3.84-4.60  the drag across "A failed batch leaves …"
+#   4.64  the composer opens BY ITSELF (there is no pill and nothing is clicked)
+#   4.72  the mic button reads "Stop" with the red dot, dictation already running
+#   4.68  "Loading the speech engine…"   5.12-6.00  download 0 % -> 100 %
+#   7.72  "Starting the model…"          9.92 first transcript chunk
+#   11.84 / 15.08 / 16.80  the rest of the transcript
+#   16.92 Stop pressed -> "Transcribing…" 17.72 label back to "Dictate"
+#   18.72 Add note clicked                18.80 the notes panel slides in
+#   19.84 Copy pressed                    19.88 "Copied — paste into your agent"
 # The recording has no pill segment any more: "select" covers drag + auto-open.
+# The page now carries front-matter metadata and a mermaid diagram above the
+# prose, so the page-painted -> scroll gap (2.5 s) is longer than it was at
+# 1.0.1 (1.7 s): the diagram renders from a CDN and the scroll happens after it.
 
 # ── voice is the clock ────────────────────────────────────────────────
 # voice48.wav: speech1 0.342-3.356 | pause | speech2 4.181-5.210 | end 5.66
@@ -36,8 +41,8 @@ COLD_D        = COLD_N / COLD_RATE
 def still(t, out):
     subprocess.run(["ffmpeg","-y","-hide_banner","-loglevel","error","-ss","%.3f"%t,
                     "-i",WEBM,"-frames:v","1","-update","1",out], check=True)
-still(8.00,  "composer_open.png")   # composer open by itself, "Starting the model…", box empty
-still(17.30, "hold7.png")           # transcript settled, label back to Dictate, nothing clicked
+still(8.60,  "composer_open.png")   # composer open by itself, "Starting the model…", box empty
+still(18.16, "hold7.png")           # transcript settled, label back to Dictate, nothing clicked
 
 S = [
  dict(n="cold",    k="seq", src="cold/cold_%03d.png", d=COLD_D, rate=COLD_RATE, cap="cap0.png"),
@@ -46,18 +51,18 @@ S = [
  dict(n="type",    k="seq", src="typ_%02d.png",   d=1.63, rate=16, cap="cap1.png"),
  dict(n="typed",   k="img", src="typ_25.png",     d=0.40, cap="cap1.png"),
  dict(n="think",   k="seq", src="think_%02d.png", d=1.50, rate=4, cap="cap1.png"),
- dict(n="page",    k="webm", st=0.40, d=1.90, sp=1.00, sd=1.90, cap="cap2.png"),
- dict(n="select",  k="webm", st=3.20, d=1.20, sp=1.00, sd=1.20, cap="cap2.png"),
- dict(n="load",    k="webm", st=4.40, d=1.30, sp=1.00, sd=1.30, cap="cap2.png"),
+ dict(n="page",    k="webm", st=0.30, d=2.60, sp=1.00, sd=2.60, cap="cap2.png"),
+ dict(n="select",  k="webm", st=3.40, d=1.70, sp=1.00, sd=1.70, cap="cap2.png"),
+ dict(n="load",    k="webm", st=5.10, d=1.30, sp=1.00, sd=1.30, cap="cap2.png"),
  dict(n="armed",   k="img", src="composer_open.png", d=ARMED, cap="cap2.png"),
  dict(n="listen",  k="img", src="composer_open.png", d=LAG,   cap="cap2.png"),
- dict(n="sen1",    k="webm", st=11.20, d=3.42, sp=1.00, sd=3.42, cap="cap2.png"),
+ dict(n="sen1",    k="webm", st=11.70, d=3.60, sp=1.00, sd=3.60, cap="cap2.png"),
  dict(n="hold1",   k="img", src=None,  d=0.0,  cap="cap2.png"),
- dict(n="sen2",    k="webm", st=15.50, d=1.50, sp=1.00, sd=1.50, cap="cap2.png"),
+ dict(n="sen2",    k="webm", st=16.40, d=1.60, sp=1.00, sd=1.60, cap="cap2.png"),
  dict(n="hold",    k="img", src="hold7.png",  d=0.90, cap="cap2.png"),
- dict(n="save",    k="webm", st=17.40, d=0.7917, sp=1.00, sd=0.80, cap="cap2.png"),
- dict(n="note",    k="webm", st=18.25, d=0.2917, sp=1.00, sd=0.32, cap="cap3.png"),
- dict(n="copy",    k="webm", st=18.60, d=1.00, sp=1.00, sd=1.00, cap="cap3.png"),
+ dict(n="save",    k="webm", st=18.26, d=0.7917, sp=1.00, sd=0.80, cap="cap2.png"),
+ dict(n="note",    k="webm", st=19.11, d=0.2917, sp=1.00, sd=0.32, cap="cap3.png"),
+ dict(n="copy",    k="webm", st=19.40, d=1.00, sp=1.00, sd=1.00, cap="cap3.png"),
  dict(n="wait",    k="img", src="tui_wait.png",  d=1.10, cap="cap3.png"),
  dict(n="after",   k="img", src="tui_after.png", d=2.60, cap="cap3.png"),
 ]
@@ -79,8 +84,10 @@ VCUE = at("listen")
 # Cues are the click/voice instants, each given as an offset into its segment.
 # There is no pill click any more and the composer opens itself, so the old
 # "pill" / "composer" pair is gone with the button that produced them.
-C = dict([("voice", VCUE), ("add note", at("save", 17.86-17.40)),
-          ("copy", at("copy", 18.88-18.60)), ("paste", at("after", 0.02))])
+C = dict([("voice", VCUE), ("add note", at("save", 18.72-18.26)),
+          ("copy", at("copy", 19.84-19.40)), ("paste", at("after", 0.02))])
+# copy: the Click lands 19.84 on the recording's own clock, 0.44 into the
+# segment that starts at 19.40.
 
 v1_on, v2_on = VCUE+V1_ON, VCUE+V2_ON
 v1_end, v2_end, v_end = VCUE+V1_END, VCUE+V2_END, VCUE+V_END
