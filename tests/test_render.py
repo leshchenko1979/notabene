@@ -1108,6 +1108,217 @@ class HasMermaidTests(unittest.TestCase):
         self.assertTrue(render._has_mermaid(doc))
 
 
+class MermaidLabelEscapeTests(unittest.TestCase):
+    """A mermaid label is painted by mermaid's OWN markdown renderer.
+
+    mermaid@11 runs the label text through marked and then whitelists the
+    token types it knows (text, strong, em, paragraph, space, html, escape).
+    Anything else — list, codespan, link, del, heading, blockquote, hr, table,
+    code — is NOT rendered: the label comes out as the literal string
+    `Unsupported markdown: <type>`. The escape table below is what was
+    verified against the pinned mermaid@11.4.1 bundle; these arms pin it so a
+    later edit cannot quietly drop a rule.
+    """
+
+    def esc(self, text):
+        return render._mermaid_escape_label(text)
+
+    def test_an_ordered_list_marker_is_escaped(self):
+        self.assertEqual(self.esc("1. Markdown file"), "1\\. Markdown file")
+        self.assertEqual(self.esc("2) second"), "2\\) second")
+        self.assertEqual(self.esc("10. a"), "10\\. a")
+
+    def test_a_bullet_marker_is_escaped(self):
+        self.assertEqual(self.esc("- bullet"), "\\- bullet")
+        self.assertEqual(self.esc("* star"), "\\* star")
+        self.assertEqual(self.esc("+ plus"), "\\+ plus")
+
+    def test_a_heading_and_a_blockquote_are_escaped(self):
+        self.assertEqual(self.esc("# heading"), "\\# heading")
+        self.assertEqual(self.esc("## x"), "\\#\\# x")
+        self.assertEqual(self.esc("> quote"), "\\> quote")
+
+    def test_an_hr_and_a_setext_underline_are_escaped(self):
+        # `---` alone is an hr; the same line under text is a setext heading.
+        # Marked responds only to EVERY marker escaped.
+        self.assertEqual(self.esc("---"), "\\-\\-\\-")
+        self.assertEqual(self.esc("x\n---\ny"), "x\n\\-\\-\\-\ny")
+        self.assertEqual(self.esc("x\n==="), "x\n\\=\\=\\=")
+
+    def test_a_codespan_link_strike_and_image_are_neutralised(self):
+        self.assertEqual(self.esc("label with `code`"),
+                         "label with \\`code\\`")
+        self.assertEqual(self.esc("~~strike~~"), "\\~\\~strike\\~\\~")
+        self.assertEqual(self.esc("[link](https://x.y)"),
+                         "\\[link\\](https\\://x.y)")
+        self.assertEqual(self.esc("![]()"), "!\\[\\]()")
+
+    def test_a_bare_url_and_an_email_are_not_autolinked(self):
+        # marked's GFM autolinker promotes `www.x` and `a@b` to a link token,
+        # and a link token is one the label whitelist rejects.
+        self.assertEqual(self.esc("www.example.com"), "www\\.example.com")
+        self.assertEqual(self.esc("a@b.com"), "a\\@b.com")
+        self.assertEqual(self.esc("https://example.com/1.2"),
+                         "https\\://example.com/1.2")
+
+    def test_markup_the_whitelist_accepts_is_left_alone(self):
+        # bold/em/html are on the whitelist, so the author's markup renders.
+        for text in ("**bold** and *em*", "line1<br/>line2", "x != y", "= 5"):
+            self.assertEqual(self.esc(text), text)
+
+    def test_an_indented_code_block_keeps_its_gap_without_the_code_token(self):
+        out = self.esc("    indented")
+        self.assertNotIn("    ", out)
+        self.assertTrue(out.startswith("&nbsp;&nbsp;&nbsp;&nbsp;"))
+
+    def test_a_table_delimiter_row_stops_the_label_being_a_table(self):
+        src = "| a | b |\n| --- | --- |\n| 1 | 2 |"
+        out = self.esc(src)
+        self.assertIn("\\| --- \\| --- \\|", out)
+
+    def test_a_number_after_text_is_not_a_list_start(self):
+        # Only a line START can open a list; `a 1. b` is ordinary text and
+        # escaping it would put a visible backslash in the diagram.
+        self.assertEqual(self.esc("a 1. b"), "a 1. b")
+        self.assertEqual(self.esc("7 days"), "7 days")
+
+    def test_both_markers_on_one_line_are_escaped(self):
+        # `1. Read `config.yaml`` is a list AND a codespan: escaping one and
+        # returning early leaves the label unrenderable.
+        self.assertEqual(self.esc("1. Read `config.yaml`"),
+                         "1\\. Read \\`config.yaml\\`")
+
+
+class MermaidEscapeScanTests(unittest.TestCase):
+    """Only label TEXT is rewritten; a diagram's structure never is."""
+
+    def esc(self, src):
+        return render._mermaid_escape_labels(src)
+
+    def test_structure_is_copied_through_byte_for_byte(self):
+        src = (
+            "flowchart TD\n"
+            "  A[\"1. Start\"] --> B[\"- end\"]\n"
+            "  classdef red fill:#f00\n"
+            "  class A red\n"
+            "  style B stroke:#0f0\n"
+            "  %% a comment mentioning 1. text\n"
+            "  click A \"https://example.com\"\n"
+        )
+        out = self.esc(src)
+        for line in ("flowchart TD", "  classdef red fill:#f00", "  class A red",
+                     "  style B stroke:#0f0", "  %% a comment mentioning 1. text",
+                     "  click A \"https://example.com\""):
+            self.assertIn(line, out.split("\n"), f"structural line rewritten: {line}")
+        # ...and the label markers themselves were escaped.
+        self.assertIn('A["1\\. Start"]', out)
+        self.assertIn('B["\\- end"]', out)
+
+    def test_an_edge_label_and_a_subgraph_label_are_escaped(self):
+        src = ('flowchart TD\n  subgraph G["~~g~~"]\n'
+               '    A["# h"] -->|"2. edge"| B\n  end\n')
+        out = self.esc(src)
+        self.assertIn('subgraph G["\\~\\~g\\~\\~"]', out)
+        self.assertIn('A["\\# h"]', out)
+        self.assertIn('|"2\\. edge"|', out)
+
+    def test_a_plain_diagram_is_unchanged(self):
+        src = "flowchart TD\n  A --> B\n  B --> C\n"
+        self.assertEqual(self.esc(src), src)
+
+    def test_unquoted_shape_labels_are_escaped_too(self):
+        src = "flowchart LR\n  A[1. one] --> B(who?)\n"
+        out = self.esc(src)
+        self.assertIn("A[1\\. one]", out)
+
+    def test_an_authors_own_backslash_is_not_escaped_twice(self):
+        src = 'flowchart TD\n  A["1\\. already escaped"] --> B\n'
+        self.assertEqual(self.esc(src), src)
+
+    def test_a_fence_body_is_rewritten_and_the_fence_is_not(self):
+        md = ("before\n\n```mermaid\nflowchart TD\n"
+              "  A[\"1. step\"] --> B\n```\n\nafter\n")
+        out = render._mermaid_fences(md, "note.md")
+        self.assertIn("```mermaid\n", out)
+        self.assertIn("\n```\n", out)
+        self.assertIn('A["1\\. step"]', out)
+        # the prose either side is untouched, and the fence still counts
+        self.assertTrue(out.startswith("before\n\n"))
+        self.assertTrue(out.endswith("after\n"))
+        self.assertTrue(render._has_mermaid(out))
+
+    def test_other_fences_are_left_alone(self):
+        md = "```python\nx = '1. not a label'\n```\n"
+        self.assertEqual(render._mermaid_fences(md, "note.md"), md)
+
+    def test_a_second_diagram_is_escaped_too(self):
+        md = ("```mermaid\nflowchart TD\n  A[\"1. one\"] --> B\n```\n\n"
+              "```mermaid\nflowchart TD\n  C[\"- two\"] --> D\n```\n")
+        out = render._mermaid_fences(md, "note.md")
+        self.assertIn('A["1\\. one"]', out)
+        self.assertIn('C["\\- two"]', out)
+
+    def test_a_hazard_that_is_left_as_written_names_the_diagram(self):
+        # A raw <script> in a label is not something a backslash should
+        # touch, so it is reported instead — with the file and the ordinal.
+        md = ("```mermaid\nflowchart TD\n  A[\"<script>x</script>\"] --> B\n```\n"
+              "\n```mermaid\nflowchart TD\n  C[\"<script>y</script>\"] --> D\n```\n")
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            out = render._mermaid_fences(md, "note.md")
+        err = buf.getvalue()
+        self.assertIn("nb: note.md diagram 1:", err)
+        self.assertIn("nb: note.md diagram 2:", err)
+        # and the render still produced a page-ready document
+        self.assertIn("```mermaid", out)
+
+
+class MermaidEscapeEmitTests(unittest.TestCase):
+    """The escaped diagram is what the emitted page actually carries."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+        self.md_path = os.path.join(self.dir, "note.md")
+        self.out_path = os.path.join(self.dir, "out.html")
+
+    def emit(self, text):
+        with open(self.md_path, "w", encoding="utf-8", newline="") as fh:
+            fh.write(text)
+        rc, out, err = run_main(
+            ["render.py", self.md_path, "--no-open", "--out", self.out_path]
+        )
+        self.assertEqual(rc, 0, f"main() failed: {err}")
+        with open(self.out_path, encoding="utf-8") as fh:
+            html = fh.read()
+        return html, err
+
+    def test_a_numbered_label_reaches_the_page_escaped(self):
+        html, err = self.emit(
+            "```mermaid\nflowchart TD\n  A[\"1. Markdown file\"] --> B\n```\n"
+        )
+        self.assertEqual(err, "")
+        # In the JS payload the backslash is JSON-escaped once more, so the
+        # page carries a double backslash in the literal and mermaid receives
+        # a single one.
+        self.assertIn("1\\\\. Markdown file", html)
+        self.assertIn("notabene-mermaid", html)
+
+    def test_a_bulleted_label_reaches_the_page_escaped(self):
+        html, err = self.emit(
+            "```mermaid\nflowchart TD\n  A[\"- bullet\"] --> B\n```\n"
+        )
+        self.assertEqual(err, "")
+        self.assertIn("\\\\- bullet", html)
+
+    def test_the_page_hash_still_covers_the_unmodified_file(self):
+        text = "```mermaid\nflowchart TD\n  A[\"1. Markdown file\"] --> B\n```\n"
+        html, _ = self.emit(text)
+        want = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+        self.assertIn(f'data-md-hash="{want}"', html)
+
+
 class MermaidEmitTests(unittest.TestCase):
     """The page: loader + style ONLY for a diagram document."""
 

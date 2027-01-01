@@ -229,6 +229,266 @@ def _has_mermaid(md: str) -> bool:
     return False
 
 
+# mermaid@11 paints a node or edge label by running the label TEXT through its
+# own markdown renderer (marked) and then whitelisting the token types it
+# knows: text, strong, em, paragraph, space, html, escape. Every other token is
+# NOT rendered — the label is replaced by the literal string
+# `Unsupported markdown: <type>`. So a label that merely LOOKS like a list
+# (`1. Markdown file`), a codespan, a link, a table or a heading breaks the
+# diagram, and the only place to fix it is the diagram source: a backslash in
+# front of the marker makes marked emit an `escape` token, which is whitelisted
+# and renders as the literal character. Every rule below was checked against
+# the pinned mermaid@11.4.1 bundle rather than guessed from the md spec.
+#
+# Only label TEXT is rewritten. A diagram's structural bytes (the header, node
+# ids, arrows, subgraph/class/style/click lines, `%%` comments) are copied
+# through verbatim — rewriting those would change the diagram instead of the
+# way its text is painted.
+
+# Lines that carry mermaid syntax rather than label text. A `%%` comment
+# quoting something, or a `click A "https://..."`, must not be read as a label
+# and rewritten. Recognised at a line start, outside any label.
+_SKIP_LINE = re.compile(
+    r"^\s*(?:%%|click\b|classDef\b|class\s|style\s|linkStyle\b|direction\b"
+    r"|accTitle\b|accDescr\b)"
+)
+
+# A leading block marker at a line start, which marked would turn into a block
+# token: `N. `/`N) ` an ordered list, `- `/`* `/`+ ` a bullet, `#` a heading,
+# `>` a blockquote, and a line of three or more `-`/`*`/`_`/`=` an hr or a
+# setext underline.
+_LINE_ORDERED = re.compile(r"^(\s*\d+)([.)])(?=[ \t]|$)")
+_LINE_BULLET = re.compile(r"^(\s*)([-*+])(?=[ \t]|$)")
+_LINE_HASH = re.compile(r"^(\s*)(#+)(?=[ \t]|$)")
+_LINE_ANGLE = re.compile(r"^(\s*)(>+)")
+_LINE_MARKS = re.compile(r"^(\s*)([-*_=]{3,})[ \t]*$")
+# A GFM table delimiter row: only pipes, dashes, colons and spaces, with at
+# least one dash. `| a |` above it is what makes the pair lex as a `table`.
+_TABLE_SEP = re.compile(r"^[\s:|-]*-[\s:|-]*$")
+# Four spaces at a line start is an indented code block. `&nbsp;` is invisible
+# to the lexer's indentation test and renders as the same width, so the label
+# keeps its look and loses the `code` token.
+_INDENT_CODE = re.compile(r"^(?: {4}|\t)")
+
+
+def _escape_inline(s: str) -> str:
+    """Mark the inline constructs marked would tokenise inside a paragraph."""
+    s = re.sub(r"(?<!\\)`", r"\\`", s)      # codespan
+    s = re.sub(r"(?<!\\)~", r"\\~", s)       # del (~~text~~)
+    s = re.sub(r"(?<!\\)\[", r"\\[", s)     # link / image / reference
+    s = re.sub(r"(?<!\\)\]", r"\\]", s)
+    # Marking the colon defuses both `[label](https://x)` and the autolink
+    # `<https://x>`: either way marked sees text, not a link.
+    s = re.sub(r"(?<!\\)://", r"\\://", s)
+    # marked's GFM autolinker promotes a bare `www.` or a `user@host` to a
+    # link token, which the label whitelist rejects.
+    s = re.sub(r"(?<!\\)www\.", r"www\\.", s)
+    s = re.sub(r"(?<=[-\w])@(?=[-\w])", r"\\@", s)
+    return s
+
+
+def _escape_line(line: str) -> str:
+    """Escape one line of label text: a block marker first, then inline.
+
+    The block pass only rewrites the marker itself and hands the REST of the
+    line to the inline pass, because both can be present at once: a label of
+    `1. Read `config.yaml`` is an ordered list AND a codespan, and fixing one
+    of the two still leaves the label unrenderable.
+    """
+    # A GFM table delimiter row is the one shape no per-character escape can
+    # reach: `| a |` above `| --- |` lexes as a single `table` token, which the
+    # whitelist does not know. Marking the pipes demotes the row to text, and
+    # the whole table then renders as the literal lines it is.
+    if "|" in line and _TABLE_SEP.match(line):
+        return line.replace("|", r"\|")
+    if _INDENT_CODE.match(line):
+        # Four spaces is an indented code block. `&nbsp;` is invisible to the
+        # lexer's indentation test and renders as the same gap, so the label
+        # keeps its shape and loses the `code` token.
+        line = re.sub(r"^(?: {4}|\t)", "&nbsp;" * 4, line, count=1)
+    m = _LINE_MARKS.match(line)
+    if m:
+        # `---` alone is an hr, and one line of it under text is a setext
+        # heading; marking every character is the only form marked ignores.
+        return _escape_inline(m.group(1) + "".join("\\" + c for c in m.group(2)))
+    for pattern in (_LINE_ORDERED, _LINE_BULLET):
+        m = pattern.match(line)
+        if m:
+            line = m.group(1) + "\\" + m.group(2) + line[m.end():]
+            break
+    else:
+        for pattern in (_LINE_HASH, _LINE_ANGLE):
+            m = pattern.match(line)
+            if m:
+                line = (m.group(1) + "".join("\\" + c for c in m.group(2))
+                        + line[m.end():])
+                break
+    return _escape_inline(line)
+
+
+def _mermaid_escape_label(text: str) -> str:
+    """Escape the text of ONE label, with no delimiters around it."""
+    return "\n".join(_escape_line(ln) for ln in text.split("\n"))
+
+
+# The delimiter pairs mermaid itself uses to quote a label: `A[...]`,
+# `A(...)`, `A{...}`, plus the `|...|` an edge label uses.
+_LABEL_CLOSER = {"[": "]", "(": ")", "{": "}"}
+
+
+def _mermaid_escape_labels(src: str) -> str:
+    """Escape every label in a mermaid diagram source, structurally inert.
+
+    A label is whatever sits between delimiters mermaid already recognises: a
+    `"..."` quoted string, a `[...]`/`(...)`/`{...}` shape label, or a `|...|`
+    edge label. Everything outside those delimiters — the diagram header, node
+    ids, arrows, keywords — is copied through byte for byte, so this pass can
+    change the text a diagram paints but never its structure.
+
+    Delimiters nest (`A[label "quoted"]`) and are tracked on a stack. A
+    backslash the author already wrote is copied as a pair, so the character
+    it protects is never mistaken for a delimiter.
+    """
+    out: list[str] = []
+    buf: list[str] = []  # label text collected since the last delimiter
+    stack: list[str] = []  # closing delimiters we are currently inside
+    i, n = 0, len(src)
+    at_line_start = True
+
+    def close(delim: str) -> None:
+        # Escape what has been collected, then re-attach the delimiter. One
+        # buffer, so the escaping can never reorder the diagram.
+        if buf:
+            out.append(_mermaid_escape_label("".join(buf)))
+            buf.clear()
+        out.append(delim)
+
+    while i < n:
+        ch = src[i]
+        if not stack and at_line_start:
+            end = src.find("\n", i)
+            if end == -1:
+                end = n
+            line = src[i:end]
+            if _SKIP_LINE.match(line):
+                out.append(line)
+                i = end
+                continue
+            at_line_start = False
+        if stack:
+            top = stack[-1]
+            if ch == "\\" and i + 1 < n:
+                buf.append(src[i:i + 2])
+                i += 2
+                continue
+            if top == '"':
+                if ch == '"':
+                    stack.pop()
+                    close('"')
+                else:
+                    buf.append(ch)
+                i += 1
+                continue
+            # Inside a shape label a quote starts a quoted region of its own,
+            # but the quote is part of the text, so it is emitted, not dropped.
+            if ch == '"':
+                stack.append('"')
+                close('"')
+                i += 1
+                continue
+            if ch in _LABEL_CLOSER:
+                stack.append(_LABEL_CLOSER[ch])
+                close(ch)
+                i += 1
+                continue
+            if ch == top:
+                stack.pop()
+                close(ch)
+                i += 1
+                continue
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == '"':
+            stack.append('"')
+            close('"')
+        elif ch in _LABEL_CLOSER:
+            stack.append(_LABEL_CLOSER[ch])
+            close(ch)
+        elif ch == "|":
+            # `A -->|edge label| B`. A lone pipe outside any label is not
+            # mermaid syntax, so an unpaired one simply stays text.
+            stack.append("|")
+            close(ch)
+        else:
+            out.append(ch)
+            if ch == "\n":
+                at_line_start = True
+        i += 1
+    if buf:
+        out.append(_mermaid_escape_label("".join(buf)))
+    return "".join(out)
+
+
+def _mermaid_label_hazards(src: str) -> list[str]:
+    """Label constructs the escape table leaves as written, with the reason.
+
+    Each of these is either something a backslash cannot neutralise or markup
+    the author put there on purpose; rather than mangle the diagram the render
+    names it on stderr, once, with the file and the diagram's ordinal.
+    """
+    found: list[str] = []
+    if re.search(r"<\s*(?:script|style)\b", src, re.IGNORECASE):
+        found.append("raw <script>/<style> in a label")
+    if re.search(r"(?m)^[ \t]*~~~", src):
+        found.append("a ~~~ fence inside a label")
+    return found
+
+
+def _mermaid_fences(md: str, label: str | None = None) -> str:
+    """Rewrite the BODY of every ```mermaid fence in a markdown document.
+
+    This is the text the page boots from, so escaping here is what makes the
+    diagram mermaid loads paint its labels instead of reporting them as
+    unsupported markdown. The fence lines themselves are untouched — still a
+    ```mermaid fence with the same run of backticks — so `_has_mermaid` and
+    the page's code renderer keep recognising it. `label` is only the name the
+    stderr line carries; this never raises.
+    """
+    out: list[str] = []
+    fence: str | None = None
+    body: list[str] = []
+    ordinal = 0
+    for line in md.split("\n"):
+        m = _FENCE_INFO_RE.match(line)
+        if fence is not None:
+            closed = (m and m.group(1)[0] == fence[0]
+                      and len(m.group(1)) >= len(fence) and not m.group(2))
+            if closed:
+                escaped = _mermaid_escape_labels("\n".join(body))
+                for reason in _mermaid_label_hazards(escaped):
+                    sys.stderr.write(
+                        f"nb: {label or 'document'} diagram {ordinal}: "
+                        f"{reason} left as written\n"
+                    )
+                out.append(escaped)
+                out.append(line)
+                fence = None
+                body = []
+            else:
+                body.append(line)
+            continue
+        if m and m.group(2).strip().lower() == "mermaid":
+            fence = m.group(1)
+            ordinal += 1
+        out.append(line)
+    if fence is not None:
+        # An unterminated fence runs to the end of the document in the page's
+        # parser too, so its labels are escaped the same way.
+        out.append(_mermaid_escape_labels("\n".join(body)))
+    return "\n".join(out)
+
+
 def _mermaid_block(emit: bool) -> str:
     """The style block and lazy loader for ```mermaid fences, or "".
 
@@ -880,6 +1140,11 @@ def main(argv: list[str]) -> int:
         # Both payloads are JS string/object literals in the page: `<-escaped
         # so a `</script>` (or `<!--`) in the document or a path cannot end
         # the script.
+        # Escaped BEFORE the boot payload is built, so what reaches mermaid is
+        # the diagram with its label markers defused. `_has_mermaid` and the
+        # `data-md-hash` above stay keyed to the unescaped document: the fence
+        # is still a fence, and notes are keyed to the file the user has.
+        body = _mermaid_fences(body, name)
         md_js = _js_json(body)
         img_js = _js_json(image_map(body, md_dir))
         boot = f"{PAGE_BOOT}\nwindow.__notabenePageBoot({md_js},{img_js});"
