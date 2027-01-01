@@ -12,16 +12,16 @@ Lines marked *measured* are observations from a run, not rules.
 ## The loop, and what must not break
 
 **An agent writes a doc → you read it in the browser → you tell the agent what's wrong.** The copy
-output *is the product*; `build()` (`annotate.js:475`) is the only place it changes —
+output *is the product*; `build()` (`annotate.js:569`) is the only place it changes —
 `Feedback on <path> (N notes)`, numbered `§ Section` blocks with a 3-space `> "quote"`, `General`
-last, `(no section)` under no heading (`:484`), quotes over 240 chars elided to head 150 + ` … ` +
-tail 70 (`trim`, `:470-473`).
+last, `(no section)` under no heading (`:581`), quotes over 240 chars elided to head 150 + ` … ` +
+tail 70 (`trim`, `:565-566`).
 
 **Persistence is keyed by a hash of the source bytes, not by quoted text.** `data-md-hash` on `<body>`
-keys `localStorage` (`:24-25`), anchors are character offsets, and `restore()` **drops** any note
-whose recomputed range text no longer equals its stored quote (`:363`). "Quote-anchored" is the **copy
+keys `localStorage` (`:36`), anchors are character offsets, and `restore()` **drops** any note
+whose recomputed range text no longer equals its stored quote (`:458`). "Quote-anchored" is the **copy
 format** only — re-anchoring onto a rewritten doc is deliberately not built (last section). A
-table-cell quote names its row and column (`cellOf`, `:211`). Style dark mode as well as light.
+table-cell quote names its row and column (`cellOf`, `:267`). Style dark mode as well as light.
 
 ## Scope: light by design
 
@@ -159,8 +159,8 @@ order is parsing order and the article must be populated before `annotate.js` ru
 page links the tag and the browser hashes what the tag serves.
 
 **The page's own four assets are linked, not inlined, by default** — `styles.css`, `annotate.css`,
-`annotate.js`, `tinyasr-client.js` as `<link>`/`<script src>` at `ASSET_BASE` (`:1151-1167`;
-html mode `:1126-1132`), default `PINNED_ASSET_BASE` =
+`annotate.js`, `tinyasr-client.js` as `<link>`/`<script src>` at `ASSET_BASE` (`render.py:1151-1167`;
+html mode `render.py:1126-1132`), default `PINNED_ASSET_BASE` =
 `https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@1.0.2/skills/notabene/assets/` (`:72-74`),
 overridable wholesale with `NOTABENE_ASSET_BASE` (must include the asset path).
 
@@ -178,12 +178,12 @@ is no inline mode: the four assets are always external tags, so a CDN outage mea
 no styling). Never link from `raw.githubusercontent.com`: `text/plain` + `nosniff`, refused.
 
 **The anchors stay valid because the characters never move.** No text snapshot: offsets are computed
-live (`charOffset()` `:142`, `textIndex()` `:149`), marking wraps characters without changing them
-(`wrapRange`, `:114-124`), and `rangeFromOffsets()` (`:173`) rebuilds the index per note. Anything that
+live (`charOffset()` `:153`, `textIndex()` `:160`), marking wraps characters without changing them
+(`wrapRange`, `:125-135`), and `rangeFromOffsets()` (`:184`) rebuilds the index per note. Anything that
 rewrites the article's text — or walks it without skipping `inUI` — breaks every stored anchor.
 
 **Offline is a designed state, not a bug.** A CDN failure must not throw: the boot script catches and
-dumps the raw markdown into `<pre class="notabene-raw">` (`pageBoot.js:49-55`). The layer and the styles
+dumps the raw markdown into `<pre class="notabene-raw">` (`pageBoot.js:73-77`). The layer and the styles
 are jsDelivr requests too, so an offline page is neither rendered nor annotatable — assets are always
 linked, there is no self-contained page.
 
@@ -192,7 +192,7 @@ linked, there is no self-contained page.
 
 **The image map is keyed by the href as marked reports it, not as the markdown spells it.**
 `scan_image_hrefs` / `image_map` (`:609`, `:708`) skip fences and code spans, inline each local file to
-a `data:` URI (missing and >20 MB get a stderr note, `:139-146`) and pass `{href: dataUri}`.
+a `data:` URI (a missing file gets a stderr note at `:143-147`, one over 20 MB at `:149-154`) and pass `{href: dataUri}`.
 **`norm_href`** (`:163`) masks only `<…>` and backslash escapes — not marked's full normalisation — so
 a key mismatch fails silently as a pass-through.
 
@@ -201,16 +201,16 @@ a key mismatch fails silently as a pass-through.
 html mode is string surgery — `<meta charset="utf-8">` when none is declared, a `<base>`, a dataset
 bootstrap, the layer spliced before `</body>` (`:1095-1138`).
 
-**There is no HTML sanitisation anywhere.** `pageBoot.js:45` does `article.innerHTML = m.parse(md)`,
+**There is no HTML sanitisation anywhere.** `pageBoot.js:68` does `article.innerHTML = m.parse(md)`,
 and marked passes raw HTML straight through — a doc from someone else can run script in a page that
-auto-presses Dictate (`annotate.js:821`), holds a per-origin mic grant and shares one `localStorage`
+auto-presses Dictate (`annotate.js:1003`), holds a per-origin mic grant and shares one `localStorage`
 origin. Treat "run `nb` on a doc you did not write" as executing that doc.
 
 ## Design decisions
 
 **Notes persist keyed by the hash of the markdown source**, so restore only ever runs against a
 byte-identical document; a simplification may drop the UI, not the restore path. Pruning: 30 days and
-the newest **40 documents** (`MAX_AGE`/`MAX_DOCS`, `annotate.js:26-27`; enforced `:343-348`).
+the newest **40 documents** (`MAX_AGE`/`MAX_DOCS`, `annotate.js:37-38`; enforced `:438-441`).
 
 **The copy header's path is one the agent can act on.** `_display_path` (`render.py:986`) returns a
 tuple, relative to the `nb` cwd and absolute when the file is outside it — so images must be `data:`
@@ -219,12 +219,12 @@ URIs: the page lands in a temp dir where relative paths would dangle.
 **The annotation UI owns its palette.** `annotate.css` is almost all `--anno-*` variables in its own
 `:root` (`:1-25`), mirroring styles.css (update both when theming), so the layer drops into
 arbitrary host HTML without inheriting its colours. A few literals escaped the token set — mic red
-`#c23b2b` (`:105`, `:107`), `#fff` on the filled buttons (`:129`, `:206`) and count badge (`:227`).
+`#c23b2b` (`:118`), `#fff` on the filled buttons (`:146`, `:223`) and count badge (`:244`).
 
 **The panel width lives in one CSS variable and one hard-coded JS literal.** `--anno-w: 340px`
 (`annotate.css:2`) is consumed at `:29` (`body.anno-open` padding, inside `@media (min-width: 1060px)`
 at `:28`), `:65` (the `(pointer: coarse)` panel cap) and `:135` (`.anno-panel` width); the same `340`
-is repeated in `clampLeft` (`annotate.js:551`, `innerWidth >= 1060 ? 340 : 0`). Change one without the
+is repeated in `clampLeft` (`annotate.js:655`, the `340` at `:656`). Change one without the
 other and the pill clamps against the wrong edge.
 
 **Agents must stay read-only against the doc** — editing the `.md` under an open page changes the hash
@@ -259,18 +259,18 @@ under the noise floor, and falls back to the clip's own median when the floor ru
 detection off.
 
 **It starts with the box, transcribes live, and stops when you take over.** Opening the composer
-presses Dictate itself (`micBtn.click()`, `annotate.js:821`) unless `window.NOTABENE_STT_AUTOSTART
-=== false` was set before the script ran (`annotate.js:897-901`) — which is what `nb --no-dictate`
+presses Dictate itself (`micBtn.click()`, `annotate.js:1003`) unless `window.NOTABENE_STT_AUTOSTART
+=== false` was set before the script ran (`annotate.js:1000-1002`) — which is what `nb --no-dictate`
 emits, as a `<script>` placed immediately ahead of the layer's two tags (`render.py:1018-1028`); the
 permission prompt — once per page — is the only gate. `--no-dictate` is a no-op with `--no-annotate`
 and absent from the default page.
 
 An AudioWorklet resamples the device-rate mic to 16 kHz and posts 640-sample (40 ms) pieces into an
 open tinyasr **session**; `partial` events drive the live line and at Stop the words
-settle into the textarea at the caret through `dictSlot.show()` (`:745`, `:770`, built by `dictStart`
-`:707-722`), which writes `ta.value` and toggles `saveBtn.disabled` directly — `save()` (`:662`) is the
+settle into the textarea at the caret through `dictSlot.show()` (`:919`, `:950`, built by `dictStart`
+`:883`), which writes `ta.value` and toggles `saveBtn.disabled` directly — `save()` (`:839`) is the
 **Add note** handler, not this path. Clicking into the textarea, typing, or Stop ends the utterance
-(`dictStop`, `:731`); a takeover keeps the box as the user left it and the late final transcript is
+(`dictStop`, `:907`); a takeover keeps the box as the user left it and the late final transcript is
 discarded. Speech before the model lands is queued with a MB/% bar in `[data-dl]`.
 
 **One MediaStream per page, not per press.** Stream, AudioContext and worklet are cached in the module;
@@ -282,17 +282,17 @@ force a fresh prompt mid-note. Across opens the grant is Chrome's **per-origin**
 
 | Name | What it is |
 | --- | --- |
-| `inUI` `:70` | true inside the layer's own DOM — selector at `:73`; a new text-bearing element must be added or it re-anchors notes onto itself |
-| `charOffset` `:142`, `textIndex` `:149` | Range offset from the article's start; live walk of its text nodes → `{node, start}`, skipping `inUI` |
-| `rangeFromOffsets` `:173`, `wrapRange` `:114-124` | a Range for a stored anchor, index rebuilt per note; marks characters without changing them |
-| `ordered` `:372`, `setActive` `:382`, `render` `:398` | document-order notes; the active note; redraw of the panel (empty state carries the `⌘K` hint, `:411-416`) |
-| `build` `:475`, `copy` `:502`, `trim` `:470` | serialises the copy-format block — the product; puts it on the clipboard; elides long quotes |
-| `openComposer` `:607`, `closeComposer` `:596` | the composer's life: creates the DOM, presses Dictate, drops pending marks |
-| `save` `:662`, `addNote` `:244` | the **Add note** handler (trims, promotes `pending` marks) and the note record `{id, text, marks, fresh, quote, anchor, section, cell}` (`:250-256`) |
-| `dictSlot` `:684`, `dictStart` `:707-722`, `dictStop` `:731` | the caret-positioned span dictation writes into; `dictSlot.show(text)` replaces `ta.value`; ending the utterance, with the takeover flag |
-| `restore` `:351`, `prune` `:333` | loads the hash-keyed store, dropping a note whose range text ≠ its stored quote (`:363`); prunes by age and the 40-doc cap |
-| keydown `:826-836` | the shortcut registry: `mod+K` opens the composer, `Esc` unwinds composer → pill → panel. `:811` and `:293` are textarea-scoped listeners that swallow keys while typing, so a global shortcut cannot live there |
-| `--anno-w` `annotate.css:2`, `clampLeft` `annotate.js:550-551` | the panel width: one CSS variable consumed at `:29`, `:65`, `:135`, plus a hard-coded `340` paired with the `min-width: 1060px` gate (`annotate.css:28`). Change both |
+| `inUI` `:81` | true inside the layer's own DOM — selector at `:84`; a new text-bearing element must be added or it re-anchors notes onto itself |
+| `charOffset` `:153`, `textIndex` `:160` | Range offset from the article's start; live walk of its text nodes → `{node, start}`, skipping `inUI` |
+| `rangeFromOffsets` `:184`, `wrapRange` `:125-135` | a Range for a stored anchor, index rebuilt per note; marks characters without changing them |
+| `ordered` `:467`, `setActive` `:477`, `render` `:493` | document-order notes; the active note; redraw of the panel (empty state carries the `⌘K` hint, `:505-511`) |
+| `build` `:569`, `copy` `:596`, `trim` `:564` | serialises the copy-format block — the product; puts it on the clipboard; elides long quotes |
+| `openComposer` `:770`, `closeComposer` `:759` | the composer's life: creates the DOM, presses Dictate, drops pending marks |
+| `save` `:839`, `addNote` `:335` | the **Add note** handler (trims, promotes `pending` marks) and the note record `{id, text, marks, fresh, quote, anchor, section, cell}` (`:341-351`) |
+| `dictSlot` `:860`, `dictStart` `:883`, `dictStop` `:907` | the caret-positioned span dictation writes into; `dictSlot.show(text)` replaces `ta.value`; ending the utterance, with the takeover flag |
+| `restore` `:446`, `prune` `:428` | loads the hash-keyed store, dropping a note whose range text ≠ its stored quote (`:458`); prunes by age and the 40-doc cap |
+| keydown `:1008-1014` | the shortcut registry: `mod+K` opens the composer, `Esc` unwinds composer → pill → panel. `:987` and `:388-396` are textarea-scoped listeners that swallow keys while typing, so a global shortcut cannot live there |
+| `--anno-w` `annotate.css:2`, `clampLeft` `annotate.js:655-657` | the panel width: one CSS variable consumed at `annotate.css:36`, `:72`, `:152`, plus a hard-coded `340` paired with the `min-width: 1060px` gate (`annotate.css:35`). Change both |
 
 ## Landmines
 
@@ -354,13 +354,13 @@ test_out_followed_by_a_flag_does_not_swallow_the_flag` guards it.
 ## When you change notabene itself
 
 **A user-facing behaviour change lands in three places.** `README.md`, the skill, and the JS-generated
-hint strings — the shortcut list is published in `annotate.js:411-416` (empty panel), `:533` (selection
-pill) and `:642` (the composer's `⌘↵ to save · Esc to cancel`). Change one and the others lie.
+hint strings — the shortcut list is published in `annotate.js:505-511` (empty panel), `:638` (selection
+pill) and `:820` (the composer's `⌘↵ to save · Esc to cancel`). Change one and the others lie.
 
 **A new UI affordance is a checklist, not an edit.** Class names come from JS, styles live in
 `annotate.css`; a new element must be considered for the `@media (print)` hide list
-(`annotate.css:249-253`), both `(pointer: coarse)` blocks (`:63-66`, `:265-269` — pill, panel, the
-composer textarea's 16px, `.anno-hint`), `inUI()`'s hard-coded selector (`annotate.js:70-73`) — and, if
+(`annotate.css:266-269`), both `(pointer: coarse)` blocks (`:70-73`, `:282-285` — pill, panel, the
+composer textarea's 16px, `.anno-hint`), `inUI()`'s hard-coded selector (`annotate.js:81-84`) — and, if
 it sits in the panel's gutter or the panel grows, the `clampLeft` literal paired with `--anno-w`
 (`annotate.js:550-551`, `annotate.css:28-29`).
 
