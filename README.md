@@ -59,7 +59,11 @@ nb README.md
 ```
 
 That needs `~/.local/bin` on your `PATH` (stock macOS does not add it) and Python 3.7+ — nothing
-else. Keep `pageBoot.js` beside the script: `render.py` reads it from `../assets` at import, so a
+else. The floor is deliberate and checked, not assumed: every file parses under the 3.7 grammar
+(`ast.parse(feature_version=(3,7))`) and only modules present in 3.7 are imported. CI runs 3.12,
+which is the oldest interpreter these tests have actually executed on.
+
+Keep `pageBoot.js` beside the script: `render.py` reads it from `../assets` at import, so a
 script copied out on its own exits 1 before it parses any argument. The other four assets are only
 ever linked by URL from the pinned tag, never opened locally. On
 Windows symlinks are awkward: run `python skills/notabene/scripts/render.py README.md` from the
@@ -86,15 +90,20 @@ the agent knows which file to act on.
 3. **Press Copy for agent** and paste the block into your agent's prompt. Your agent edits the file;
    the next render starts clean, because notes are keyed to the source bytes.
 
-A table cell and a metadata row come out addressed rather than quoted bare:
+A table cell and a metadata row come out addressed rather than quoted bare — this is the real
+output, and both are reproducible on [the live demo](https://leshchenko1979.github.io/notabene/):
 
 ```text
-1. § 3. Cost
-   > "42%" — table 2 ("Comparison") row "Enterprise", column "Renewal rate" (row 3 × column 2)
+1. § Comparison
+   > "42%" — table 2 row "Enterprise", column "Renewal rate" (row 3 × column 2)
 
 2. front matter › title
-   > "Q4 architecture review"
+   > "notabene — live demo"
 ```
+
+The row and column are 1-based and name the header cell, so an agent can index the cell without
+counting. When the table sits under a different heading than the note, the section is named in
+parentheses — `table 2 (after § "Cost")` — and a header cell reads `header row, column …`.
 
 ### From a checkout
 
@@ -115,7 +124,13 @@ python3 -m unittest discover -s tests   # CLI: SRI rules, href scanner, JSON esc
 node --test 'tests/*.test.js'           # page logic: paste format, asset cache, language memory
 ```
 
-The glob must be quoted — `node --test tests/` matches nothing and exits green having run no tests.
+The glob must be quoted, and the reason is portability, not silence: a bare `node --test tests/`
+recurses on Node 20 (what CI pins) but on Node 22 fails outright with `Cannot find module
+'…/tests'`, rc 1. The quoted glob works on every version.
+
+Neither suite has been run on every version it claims to support — the Python floor above is a
+syntax-and-imports check, and the JS suite is exercised on the Node CI pins. If you hit a version
+where something breaks, that is a bug worth a report, not a documented limitation.
 
 ## Why this one
 
@@ -208,8 +223,9 @@ annotatable, since the annotation layer is a CDN request too.
   *Comment* pill and open no box at all, `window.NOTABENE_AUTO_OPEN = false`. It transcribes on
   this device, so audio never leaves the machine. Click into the box, start typing, or press Stop to
   end it. It needs a secure context (`file://` and `http://localhost` both qualify). The language is
-  detected from the speech (en / ru / uk); switching mid-utterance costs a replay at ~1.2× realtime,
-  so the live text lags the mic for the rest of that sentence.
+  detected from the speech (en / ru / uk); a mid-utterance switch drops the session and replays the
+  recording so far into a new one, so the live text pauses until it catches up. Switches can only
+  happen at confidence checkpoints after a second or two of speech, so a short note never pays it.
   `window.NOTABENE_DICTATE = {lang:"ru"}` pins one. Every `window.NOTABENE_*` setting goes in the
   page's console or a `<script>` you add before `annotate.js` — it is not a shell variable.
 - **The copy button** says *Copy for agent* and puts the whole set on your clipboard — the block at
@@ -271,7 +287,7 @@ nb <file.md|file.html> [--no-open] [--no-annotate] [--no-dictate] [--out <path>]
 - `--out <path>` — write exactly here instead of a temp dir; the directory must already exist
 
 `--help` prints that line and exits 0. No file argument is exit 1. An unknown option — including
-`--inline-js-css`, removed in 1.0.1, since there is no inlining mode — prints `nb: unknown option …`
+`--inline-js-css`, removed in 1.0.2, since there is no inlining mode — prints `nb: unknown option …`
 plus the usage line and exits 2, so an old script fails loudly instead of silently rendering a page
 that needs the network.
 
@@ -327,8 +343,10 @@ what the origins serve. Cutting a release therefore means three steps, not one:
    non-zero if any hash, size, or SRI table entry has drifted. That is the gate.
 
 `pin.py` uses only the standard library and the same sha384/sha256 the browser computes, so there
-is no second implementation to rot. It warns (does not fail) when the tag's jsDelivr URL still 404s
-— the chicken-and-egg before a tag exists.
+is no second implementation to rot. A tag whose jsDelivr URL still 404s is a **failure**, not a
+warning: the page links that exact URL, so the table cannot be verified and the gate exits 1. The
+only warning is a local checkout that differs from the tag — expected mid-edit, harmless, because
+the page links the tag rather than this tree.
 
 ## Layout
 | File | What it is |
