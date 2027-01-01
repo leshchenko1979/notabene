@@ -124,7 +124,11 @@ because the page always links the tagged bytes.
   the order they appear in the file. A ```mermaid fenced block draws its diagram in the page's own
   palette — the diagram's colours are read from the page's CSS variables, so it is a dark diagram on
   a dark page — and mermaid (2.5 MB) is fetched only for a document that contains one, so an
-  ordinary page downloads nothing extra.
+  ordinary page downloads nothing extra. Labels that merely *look* like markdown are escaped
+  before the diagram is drawn, so a node reading `1. Do the thing` or `- a step` renders as that
+  text instead of mermaid's `Unsupported markdown: list` — mermaid runs node labels through a
+  whitelist that accepts only plain text, bold, italic and `<br>`, and prints the rejection into
+  the label for anything else. You write the label normally; the page escapes it.
 - **Touch works.** Phone selection turns native handles rather than firing `mouseup`, and the layer
   follows it: the note box opens once the selection stops changing, 16 px textarea, no keyboard
   hints where there is no keyboard.

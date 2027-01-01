@@ -100,6 +100,26 @@ the diagram still renders legibly rather than with no colours at all. The
 translucent grey border and no `color:` declaration, so the raw fence text inherits whatever the
 page is set to.
 
+**Node labels are escaped against mermaid's own markdown whitelist, because a label that merely
+LOOKS like markdown breaks the diagram.** Every label text mermaid draws passes through a second,
+tiny markdown renderer inside the bundle whose switch accepts only `text`, `strong`, `em`,
+`paragraph`, `space`, `html` and `escape`; anything else — `list`, `codespan`, `link`, `image`,
+`del`, `heading` — hits the default arm and prints the rejection INTO the label, so a node whose
+text is `1. Markdown file` draws as `Unsupported markdown: list` and the diagram is ruined with no
+error in any log. `_mermaid_escape_label(text)` (`render.py`) backslash-escapes exactly the markers
+marked would lex into a rejected token (a leading `1.` / `2)` / `-` / `*` / `+`, backtick, `~`,
+`[`, `]`, `://`, `www.`, `user@host`), so marked emits an `escape` token — which IS on the
+whitelist — and the label draws as the literal text the author wrote.
+`_mermaid_escape_labels(src)` is the scanner that rewrites label text ONLY (quoted `"…"`,
+`[…]`/`(…)`/`{…}` shapes, `|…|` edge labels, a delimiter stack, author backslashes copied as
+pairs), and `_mermaid_fences(md)` rewrites every fence body BEFORE the boot payload is built
+(inserted at `render.py:1134`, immediately above `md_js = _js_json(body)`). Structure — the header,
+node ids, arrows, `%%` comments, `class`/`click` lines — passes through byte-identical.
+**Sequence diagrams are untouched ON PURPOSE:** their message text is drawn as plain SVG `.text()`
+and never reaches that renderer (verified in the pinned bundle: two `uj(` occurrences, the
+definition and its one call inside `createText`), so escaping there would print literal
+backslashes. The whitelist is what decides where an escape belongs — do not "fix" the asymmetry.
+
 **A leading YAML front-matter block is parsed, never rendered as text — and then shown as a
 metadata block.** `split_front_matter(src)` (`render.py`) returns `(meta, body)`: `main()` uses
 `meta["title"]` for `<title>` and the temp-file name when it is non-empty, else the unchanged
