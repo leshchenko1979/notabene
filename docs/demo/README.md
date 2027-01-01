@@ -13,8 +13,8 @@ Needs `python3` + Pillow, `ffmpeg`, and the two DejaVu fonts under
 | --- | --- | --- |
 | `panels.py` | `tui_ask*.png`, `typ_00..25.png`, `think_00..05.png`, `tui_wait.png`, `tui_after.png` | both terminals: the empty prompt, the command typed a glyph at a time, the agent's thinking after Enter, the closing empty prompt and the pasted block |
 | `cold.py` | `cold/cold_000..165.png`, `cold_times.txt` | the 8.3 s opening: the same request typed by hand, the typo, the backspace, the vague answer, the give-up. `cold_times.txt` makes each keystroke audible |
-| `captions.py` | `cap0..3.png` | the four caption bands, each a 720x450 transparent PNG with its band drawn in the bottom 46 rows |
-| `build.py` | `demo.mp4` | cuts the recording into segments, appends a 46 px caption strip **under** each frame (`overlay=0:46`, so the band never covers the page), mixes the audio from the events it computes, muxes h264 + aac |
+| `captions.py` | `cap0..3.png` | the four caption bands, each a bare 720x46 transparent PNG — just the strip, no page area |
+| `build.py` | `demo.mp4` | cuts the recording into segments, pads each frame to 720x496 and overlays its caption strip **under** the page (`pad`, then `overlay=0:450` — the band never covers the content), mixes the audio from the events it computes, muxes h264 + aac |
 
 `make.sh` runs them in that order inside `work/`. Intermediates are not committed;
 `../demo.mp4` is the only tracked artifact.
@@ -22,7 +22,9 @@ Needs `python3` + Pillow, `ffmpeg`, and the two DejaVu fonts under
 The output is **720x496**: a 720x450 page frame with the caption strip padded below it. The
 band used to be overlaid at `0:0` and it covered the notes panel's Copy button — the panel is
 `position: fixed; bottom: 0`, so the button sits in the last 46 px of the viewport, and the
-`Copy` → `✓ Copied — paste into your agent` flip was invisible in the cut. It is now at `0:46`.
+`Copy` → `✓ Copied — paste into your agent` flip was invisible in the cut. The strip now sits at
+`y=450`, under the page, and the flip is on screen (measured: the frames at 27.30 and 27.90 s differ
+in 3919 px, at y 422-443).
 
 ## assets/
 

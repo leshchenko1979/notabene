@@ -26,9 +26,9 @@ One Python 3 script with no build step: the markdown is parsed in the page from 
 there is nothing to `pip install` and nothing to run but `nb <file.md>`. The page needs a network
 connection for its styling and annotation layer; offline it falls back to raw markdown in a `<pre>`.
 
-[![Annotate a document, then paste the notes into your agent](docs/demo-poster.webp)](docs/demo.mp4)
+[![Annotate a document, then paste the notes into your agent](docs/demo-poster.webp)](https://leshchenko1979.github.io/notabene/demo.mp4)
 
-*30 seconds, real microphone clip: it opens on the struggle — the same request typed by hand,
+*31 seconds, real microphone clip: it opens on the struggle — the same request typed by hand,
 mistyped, erased — then **1** ask the skill for the page, **2** select the sentence and dictate the
 note, **3** copy the result and paste it into your agent.*
 
