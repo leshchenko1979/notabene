@@ -85,5 +85,18 @@ Feedback on docs/architecture.md (2 notes)
    Too much detail on schema, not enough on failure modes.
 ```
 
-A note on a table cell names its row and column, since a bare `"42%"` could be
-anywhere: `> "42%" — in table row "Enterprise", column "Renewal rate"`.
+A note on a table cell names the table, the row, the column and the cell's
+position, since a bare `"42%"` could be anywhere:
+
+```
+1. § 3. Cost
+   > "42%" — table 2 ("Comparison") row "Enterprise", column "Renewal rate" (row 3 × column 2)
+```
+
+A selection outside the document body — the metadata block above the article,
+say — is named by where it sits, never by a guessed section:
+
+```
+2. front matter › title
+   > "Q4 architecture review"
+```

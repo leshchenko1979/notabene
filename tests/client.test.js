@@ -444,3 +444,169 @@ test("cache: a cached copy that fails its digest is refetched, not thrown", asyn
   assert.strictEqual(fetches, 1, "the network WAS used after evicting the stale copy");
   assert.strictEqual(store.has(url), false, "the stale copy was evicted");
 });
+
+// --- note LOCATION (annotate.js) -------------------------------------------
+//
+// The copy block is the product, and the location line is the part a reader
+// cannot reconstruct from the quote: a quoted "42%" is meaningless without
+// which table, which row and which column it came from. annotate.js exposes
+// the two pure formatters that build it, so the exact bytes are pinned here
+// without a DOM — the DOM half (finding the table, counting it) is browser
+// behaviour and is exercised by driving a real page.
+
+const ANNOTATE_SRC = path.join(__dirname, "..", "skills", "notabene", "assets", "annotate.js");
+
+/** Load annotate.js with no document, which is the path its test hook takes. */
+function loadAnnotate() {
+  const source = fs.readFileSync(ANNOTATE_SRC, "utf8");
+  const window = {};
+  new Function("window", "document", "navigator", source)(window, undefined, undefined);
+  return window.__notabeneAnnotate;
+}
+
+test("annotate.js: the pure location helpers load without a DOM", () => {
+  const A = loadAnnotate();
+  assert.ok(A, "the no-document path exported its helpers");
+  for (const name of ["cellDesc", "locationLine", "clip", "trim"]) {
+    assert.strictEqual(typeof A[name], "function", name + " is exported");
+  }
+});
+
+test("table cell: the location names the table, the row, the column and the coordinates", () => {
+  const A = loadAnnotate();
+  const line = A.cellDesc({
+    table: 2, caption: "Comparison", section: "3. Cost",
+    row: "claude-opus-4.5", col: "IQ", ri: 3, ci: 2,
+  });
+  assert.strictEqual(
+    line,
+    ' — table 2 ("Comparison", after § "3. Cost") row "claude-opus-4.5", ' +
+      'column "IQ" (row 3 × column 2)',
+  );
+});
+
+test("table cell: a caption is named on its own when there is no heading", () => {
+  const A = loadAnnotate();
+  const line = A.cellDesc({ table: 1, caption: "Latency", row: "p50", col: "ms", ri: 2, ci: 2 });
+  assert.strictEqual(line, ' — table 1 ("Latency") row "p50", column "ms" (row 2 × column 2)');
+});
+
+test("table cell: a table with neither caption nor heading is still a numbered table", () => {
+  const A = loadAnnotate();
+  const line = A.cellDesc({ table: 3, row: "alpha", col: "score", ri: 4, ci: 2 });
+  assert.strictEqual(line, ' — table 3 row "alpha", column "score" (row 4 × column 2)');
+});
+
+test("table cell: a header cell says so, and keeps its coordinates", () => {
+  const A = loadAnnotate();
+  const line = A.cellDesc({ table: 2, caption: "Comparison", header: true, col: "IQ", ri: 1, ci: 2 });
+  assert.strictEqual(
+    line,
+    ' — table 2 ("Comparison") header row, column "IQ" (row 1 × column 2)',
+  );
+});
+
+test("table cell: a selected row label is still named as the row", () => {
+  // The ambiguity the row label exists to remove is worst in the first
+  // column, where the quote IS the label.
+  const A = loadAnnotate();
+  const line = A.cellDesc({ table: 2, caption: "Comparison", row: "claude-opus-4.5", col: "Model", ri: 3, ci: 1 });
+  assert.strictEqual(
+    line,
+    ' — table 2 ("Comparison") row "claude-opus-4.5", column "Model" (row 3 × column 1)',
+  );
+});
+
+test("table cell: a cell outside any table adds nothing", () => {
+  const A = loadAnnotate();
+  assert.strictEqual(A.cellDesc(null), "");
+});
+
+test("location line: a heading is the section, and nothing else is invented", () => {
+  const A = loadAnnotate();
+  assert.strictEqual(A.locationLine({ section: "Database schema", quote: "x" }), "§ Database schema");
+});
+
+test("location line: a note with no heading reads as unsectioned, not as a guess", () => {
+  const A = loadAnnotate();
+  assert.strictEqual(A.locationLine({ section: null, quote: "x" }), "(no section)");
+});
+
+test("location line: a note outside the article is addressed by its DOM locator", () => {
+  const A = loadAnnotate();
+  // A selection in the metadata block has no character offset in the article
+  // and no heading above it, so its locator IS the location — never a section.
+  assert.strictEqual(
+    A.locationLine({ locator: "front matter › title", section: null, quote: "My doc" }),
+    "front matter › title",
+  );
+  assert.strictEqual(
+    A.locationLine({ locator: "outside the document body › div", section: null, quote: "x" }),
+    "outside the document body › div",
+  );
+});
+
+test("location line: an unanchored note is a general note", () => {
+  const A = loadAnnotate();
+  assert.strictEqual(A.locationLine({ quote: null, section: null }), "General");
+});
+
+test("clip: a long table name is elided so the line stays one line", () => {
+  const A = loadAnnotate();
+  const long = "a".repeat(80);
+  const out = A.clip(long);
+  assert.ok(out.length <= 40, "clipped to 40 characters, got " + out.length);
+  assert.ok(out.endsWith("…"), "marked as elided");
+});
+
+test("table cell: the table's heading is not repeated when the note already names it", () => {
+  // The location line carries `§ 3. Cost`; repeating it inside the table's
+  // parenthesis would say the same thing twice on one block.
+  const A = loadAnnotate();
+  const cell = {
+    table: 2, caption: "Comparison", section: "3. Cost",
+    row: "Enterprise", col: "Renewal rate", ri: 3, ci: 2,
+  };
+  assert.strictEqual(
+    A.cellDesc(cell, "3. Cost"),
+    ' — table 2 ("Comparison") row "Enterprise", column "Renewal rate" (row 3 × column 2)',
+  );
+  // ...but when the table sits under a DIFFERENT heading than the note's own
+  // section, the table's heading is the only thing that identifies it.
+  assert.strictEqual(
+    A.cellDesc(cell, "2. Latency"),
+    ' — table 2 ("Comparison", after § "3. Cost") row "Enterprise", ' +
+      'column "Renewal rate" (row 3 × column 2)',
+  );
+});
+
+test("the composed location line for a table cell and a front-matter cell", () => {
+  // This is what build() emits, assembled from the two exported formatters:
+  // the note's location line, then the quoted passage with its table suffix.
+  const A = loadAnnotate();
+  const tableNote = {
+    locator: null, section: "3. Cost", quote: "42%",
+    cell: { table: 2, caption: "Comparison", section: "3. Cost",
+            row: "Enterprise", col: "Renewal rate", ri: 3, ci: 2 },
+  };
+  assert.strictEqual(A.locationLine(tableNote), "§ 3. Cost");
+  assert.strictEqual(
+    A.cellDesc(tableNote.cell, tableNote.section),
+    ' — table 2 ("Comparison") row "Enterprise", column "Renewal rate" (row 3 × column 2)',
+  );
+  // A selection in the metadata block has no anchor and no section, so the
+  // locator is the whole address — a location, never a section guess.
+  const fmNote = { locator: "front matter › title", section: null, quote: "My doc" };
+  assert.strictEqual(A.locationLine(fmNote), "front matter › title");
+  assert.strictEqual(A.cellDesc(null), "", "a cell outside any table adds nothing");
+});
+
+test("the exported block still carries one quote line and one note block per note", () => {
+  // The copy format is markdown, one block per note: header, `N. <location>`,
+  // the quoted passage with its table suffix, then the note text. Pinned as
+  // source because build() is the only place the product's output changes.
+  const src = fs.readFileSync(ANNOTATE_SRC, "utf8");
+  assert.ok(src.includes('lines.push(head + " " + locationLine(note));'));
+  assert.ok(src.includes("lines.push('   > \"' + trim(note.quote) + '\"' + cellDesc(note.cell, note.section));"));
+  assert.ok(src.includes('lines.push(head + " General");'));
+});

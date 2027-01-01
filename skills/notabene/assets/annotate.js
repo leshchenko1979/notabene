@@ -1,4 +1,15 @@
 (function () {
+  // tests/client.test.js evaluates this file in node to pin the strings the
+  // layer builds, where there is no document at all. Only the DOM-free
+  // helpers are exported there and nothing else in the layer runs; in a
+  // browser `document` is always present and this guard never fires.
+  if (typeof document === "undefined") {
+    window.__notabeneAnnotate = {
+      cellDesc: cellDesc, locationLine: locationLine, clip: clip, trim: trim,
+    };
+    return;
+  }
+
   const notes = [];
   const isMac = navigator.platform.indexOf("Mac") === 0;
   const mod = isMac ? "⌘" : "Ctrl-";
@@ -199,6 +210,34 @@
     return null;
   }
 
+  // The annotated tree is `.markdown-body` (or the whole body on an HTML page).
+  // Everything outside it — the metadata block above the article, the page
+  // chrome — has no character offsets, because an offset is a position in the
+  // ARTICLE's text. Writing one for a selection outside it would be a fiction
+  // that restores onto the wrong passage, so such a note stores no anchor at
+  // all and is addressed by a DOM-derived locator instead.
+  function inArticle(node) {
+    const el = node && (node.nodeType === 1 ? node : node.parentElement);
+    return !!el && (article === el || article.contains(el));
+  }
+
+  // Name a place in the DOM, in the same `container › key` shape the metadata
+  // block already reads as. A row of the metadata table is addressed by its
+  // first cell's text (`front matter › title`), which is the key the document
+  // itself uses; anything else falls back to its element name.
+  function outsideLocator(node) {
+    const el = node && (node.nodeType === 1 ? node : node.parentElement);
+    if (!el) return "outside the document body";
+    const fm = el.closest && el.closest(".notabene-frontmatter");
+    if (fm) {
+      const row = el.closest("tr");
+      const key = row && row.cells && row.cells.length ? clip(row.cells[0].textContent) : "";
+      return key ? "front matter › " + key : "front matter";
+    }
+    const tag = el.tagName ? el.tagName.toLowerCase() : "";
+    return tag ? "outside the document body › " + tag : "outside the document body";
+  }
+
   // A quote from inside a table cell is often just a number — meaningless
   // without coordinates. Name the cell the way the table itself does: row
   // label (first cell of its row) and column header (same index in the
@@ -208,40 +247,92 @@
     return s.length > 40 ? s.slice(0, 37).trim() + "…" : s;
   }
 
+  // Which table this is, counted in document order among the article's tables,
+  // plus the two things that identify it to a human: its <caption>, if it has
+  // one, and the heading above it. The ordinal alone says nothing when the
+  // reader is looking at the rendered page rather than the DOM.
+  function tableId(table) {
+    const all = article.querySelectorAll("table");
+    let ord = 0;
+    for (let i = 0; i < all.length; i++) {
+      if (all[i] === table) { ord = i + 1; break; }
+    }
+    return {
+      ord: ord || 1,
+      caption: table.caption ? clip(table.caption.textContent) : null,
+      section: sectionOf(table),
+    };
+  }
+
   function cellOf(el) {
+    // A cell in the metadata block is not a cell of the DOCUMENT: it has no
+    // row of the prose around it, so naming it would misplace the note.
+    if (!inArticle(el)) return null;
     const cell = el.closest("td, th");
     const table = cell && cell.closest("table");
     if (!table) return null;
     const row = cell.parentElement;
     const ci = cell.cellIndex;
     const head = (table.tHead && table.tHead.rows[0]) || table.rows[0];
-    if (row === head) return { header: true, col: clip(cell.textContent) };
+    const id = tableId(table);
+    if (row === head) {
+      return { header: true, col: clip(cell.textContent), ri: 1, ci: ci + 1,
+               table: id.ord, caption: id.caption, section: id.section };
+    }
     const col = head && head.cells[ci] ? clip(head.cells[ci].textContent) : null;
-    // In the first column the quote is the row label itself — the column
-    // header alone is the missing context.
-    const rowLabel = ci > 0 && row.cells[0] ? clip(row.cells[0].textContent) : null;
+    // The row label is the row's first cell — including when the selection IS
+    // in that cell, where the label is the quote's own row. A bare quote with
+    // no row named is exactly the ambiguity the row label exists to remove.
+    const rowLabel = row.cells[0] ? clip(row.cells[0].textContent) : null;
     return {
       col: col,
       row: rowLabel,
-      ri: row.rowIndex + 1, // 1-based, counting the header row; fallback only
+      ri: row.rowIndex + 1, // 1-based over the table's rows, header included
       ci: ci + 1,
+      table: id.ord,
+      caption: id.caption,
+      section: id.section,
     };
   }
 
-  function cellDesc(c) {
+  // `\u2014 table 2 ("Comparison", after \u00a7 "3. Cost") row "claude-opus-4.5",
+  // column "IQ" (row 3 \u00d7 column 2)`. The names let a human find the cell; the
+  // 1-based row and column let an agent index it without counting. `ownSection`
+  // is the section the note's own line already names: when the table sits
+  // under it, repeating it would say the same thing twice.
+  function cellDesc(c, ownSection) {
     if (!c) return "";
-    if (c.header) return ' — in the table header, column "' + c.col + '"';
+    let table = "table " + (c.table || 1);
+    const id = [];
+    if (c.caption) id.push('"' + c.caption + '"');
+    if (c.section && c.section !== ownSection) id.push('after \u00a7 "' + c.section + '"');
+    if (id.length) table += " (" + id.join(", ") + ")";
     const col = c.col ? 'column "' + c.col + '"' : "column " + c.ci;
-    if (!c.row && c.ci === 1) return " — in table " + col;
+    if (c.header) {
+      return " \u2014 " + table + " header row, " + col +
+        " (row " + c.ri + " \u00d7 column " + c.ci + ")";
+    }
     const row = c.row ? 'row "' + c.row + '"' : "row " + c.ri;
-    return " — in table " + row + ", " + col;
+    return " \u2014 " + table + " " + row + ", " + col +
+      " (row " + c.ri + " \u00d7 column " + c.ci + ")";
+  }
+
+  // The one line that says where a note is — the panel card and the exported
+  // markdown read the same words because they read the same function. A note
+  // outside the article carries a locator and NO section: the location is a
+  // fact about the DOM, while a section would be a guess at which heading the
+  // reader meant.
+  function locationLine(note) {
+    if (note.locator) return note.locator;
+    if (!note.quote) return "General";
+    return note.section ? "\u00a7 " + note.section : "(no section)";
   }
 
   // --- notes ---------------------------------------------------------------
 
   // Takes the marks the composer already placed rather than a Range: by save
   // time the range has been invalidated by wrapping and normalize().
-  function addNote(marks, quote, anchor, text, silent) {
+  function addNote(marks, quote, anchor, text, silent, locator) {
     const id = "n" + ++seq;
     marks.forEach(function (m) {
       m.className = "anno";
@@ -249,9 +340,13 @@
     });
     const note = {
       id: id, text: text, marks: marks, fresh: !silent,
-      quote: marks.length ? quote : null,
-      anchor: marks.length ? anchor : null,
-      section: marks.length ? sectionOf(marks[0]) : null,
+      // A note outside the article keeps its quote but has no anchor and no
+      // section: the locator IS its address, and a section would be a guess at
+      // which heading the reader meant.
+      quote: quote || null,
+      anchor: locator ? null : (marks.length ? anchor : null),
+      locator: locator || null,
+      section: locator || !marks.length ? null : sectionOf(marks[0]),
       cell: marks.length ? cellOf(marks[0]) : null,
     };
     notes.push(note);
@@ -321,7 +416,7 @@
         file: file,
         at: Date.now(),
         notes: notes.map(function (n) {
-          return { text: n.text, quote: n.quote, anchor: n.anchor };
+          return { text: n.text, quote: n.quote, anchor: n.anchor, locator: n.locator };
         }),
       }));
     } catch (e) {
@@ -363,7 +458,7 @@
         if (!r || r.toString().replace(/\s+/g, " ").trim() !== s.quote) return;
         marks = wrapRange(r, "anno", null);
       }
-      addNote(marks, s.quote, s.anchor, s.text, true);
+      addNote(marks, s.quote, s.anchor, s.text, true, s.locator);
       n++;
     });
     if (n) flash("Restored " + n + " note" + (n > 1 ? "s" : ""));
@@ -441,11 +536,10 @@
       card.append(edit, del);
       const sec = document.createElement("div");
       sec.className = "anno-sec";
-      let secText = note.section || (note.quote ? "Unsectioned" : "General");
-      if (note.cell && !note.cell.header) {
-        secText += " · " + (note.cell.row || note.cell.col || "table");
-        if (note.cell.row && note.cell.col) secText += " × " + note.cell.col;
-      }
+      // The card and the exported markdown read the same line, so what the
+      // panel shows is what the agent gets.
+      let secText = locationLine(note);
+      if (note.cell) secText += " · " + cellDesc(note.cell, note.section).replace(/^ — /, "");
       sec.textContent = secText;
       card.append(sec);
       if (note.quote) {
@@ -481,8 +575,8 @@
     items.forEach(function (note, i) {
       const head = i + 1 + ".";
       if (note.quote) {
-        lines.push(head + " " + (note.section ? "§ " + note.section : "(no section)"));
-        lines.push('   > "' + trim(note.quote) + '"' + cellDesc(note.cell));
+        lines.push(head + " " + locationLine(note));
+        lines.push('   > "' + trim(note.quote) + '"' + cellDesc(note.cell, note.section));
       } else {
         lines.push(head + " General");
       }
@@ -680,16 +774,25 @@
     // very text nodes the range's boundaries point at.
     const quote = range ? range.toString().replace(/\s+/g, " ").trim() : null;
     const rect = range ? range.getBoundingClientRect() : null;
+    // A selection outside the annotated tree has no character offset — an
+    // offset is a position in the ARTICLE's text, and the metadata block above
+    // it is not in that text. Store no anchor at all and name the place from
+    // the DOM instead: a wrong offset would restore onto an unrelated passage.
     let anchor = null;
-    if (range) {
+    let locator = null;
+    if (range && !inArticle(range.startContainer)) {
+      locator = outsideLocator(range.startContainer);
+    } else if (range) {
       const start = charOffset(range.startContainer, range.startOffset);
       anchor = { start: start, end: start + range.toString().length };
     }
 
     // Keep the passage visibly highlighted while the note is being written —
     // the selection itself is lost as soon as the textarea takes focus. These
-    // same marks get promoted to the real highlight on save.
-    if (range) pending = wrapRange(range, "anno-pending", null);
+    // same marks get promoted to the real highlight on save. A selection
+    // outside the article gets no marks: the highlight would have to wrap text
+    // the note cannot anchor to.
+    if (range && !locator) pending = wrapRange(range, "anno-pending", null);
     getSelection().removeAllRanges();
 
     const el = document.createElement("div");
@@ -739,7 +842,7 @@
       const marks = pending;
       pending = []; // hand the marks off so closeComposer leaves them in place
       closeComposer();
-      addNote(marks, quote, anchor, text);
+      addNote(marks, quote, anchor, text, false, locator);
     }
     saveBtn.onclick = save;
     el.querySelector("[data-cancel]").onclick = function () { closeComposer(); };

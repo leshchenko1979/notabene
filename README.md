@@ -112,7 +112,8 @@ because the page always links the tagged bytes.
   the recognizer is tinyasr compiled to WebAssembly, so audio never leaves the machine. It detects
   en / ru / uk from your speech — no language picker.
 - **Notes built for agents.** Each note carries its section heading and the quoted passage, and a
-  note on a table cell also names the row and column — a bare `"42%"` could be anywhere. Quotes over
+  note on a table cell also names the table, the row, the column and its position — a bare `"42%"`
+  could be anywhere — and a note on anything outside the document body is named by where it sits. Quotes over
   240 characters are elided to head 150 + ` … ` + tail 70, so a long paragraph arrives as a locator,
   not a reprint.
 - **Handles HTML artifacts too.** `nb page.html` opens a page as-is with the same notes and the same
