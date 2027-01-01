@@ -19,6 +19,7 @@ browser and pastes the notes back as plain markdown.
 ## Run it
 
 ```sh
+mkdir -p /tmp/annotate
 nb <file.md> --no-open --out /tmp/annotate/<name>.html
 ```
 
@@ -26,6 +27,7 @@ Installed as a plugin, the script lives inside the plugin and there is nothing t
 put on `PATH` — call it where it is:
 
 ```sh
+mkdir -p /tmp/annotate
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/notabene/scripts/render.py" <file.md> --no-open --out /tmp/annotate/<name>.html
 ```
 

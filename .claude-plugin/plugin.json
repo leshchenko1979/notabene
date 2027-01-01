@@ -1,7 +1,7 @@
 {
   "name": "notabene",
   "displayName": "Notabene",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Render any Markdown file to one annotatable HTML page; the human selects text, dictates or types a note, and pastes the notes back as plain markdown for the agent.",
   "author": {
     "name": "Alexey Leshchenko",
