@@ -3,11 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>architecture</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@1.0.1/skills/notabene/assets/styles.css" integrity="sha384-+XT6WkD5GInMiBINdl1yVPIKmOKRA5sum6x0bIKU3MQE2BBrHvpjmG8n/E9yInDA" crossorigin="anonymous">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@1.0.1/skills/notabene/assets/annotate.css" integrity="sha384-TKCXqfaPSQSqo0StJPcZK30NY56DJnZBcA32KSUtabJL0wf4LuOLqxEVoeahPDVT" crossorigin="anonymous">
+<title>Sync service — architecture</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@1.0.2/skills/notabene/assets/styles.css" integrity="sha384-+XT6WkD5GInMiBINdl1yVPIKmOKRA5sum6x0bIKU3MQE2BBrHvpjmG8n/E9yInDA" crossorigin="anonymous">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@1.0.2/skills/notabene/assets/annotate.css" integrity="sha384-TKCXqfaPSQSqo0StJPcZK30NY56DJnZBcA32KSUtabJL0wf4LuOLqxEVoeahPDVT" crossorigin="anonymous">
 </head>
-<body data-md-file="assets/architecture.md" data-md-hash="62f2444e42a4dce5">
+<body data-md-file="docs/demo/assets/architecture.md" data-md-hash="aaf3a00d7956832d">
+<style>.notabene-frontmatter{max-width:720px;margin:0 auto;padding:24px 60px 0;font-size:.8em;line-height:1.5;overflow-x:auto}@media (max-width:680px){.notabene-frontmatter{padding:16px 24px 0}}.notabene-frontmatter table{width:100%;border-collapse:collapse;background:var(--block-bg);border:1px solid var(--border);border-radius:6px}.notabene-frontmatter th,.notabene-frontmatter td{padding:.34em .7em;text-align:left;vertical-align:top;border-bottom:1px solid var(--border)}.notabene-frontmatter tr:last-child th,.notabene-frontmatter tr:last-child td{border-bottom:0}.notabene-frontmatter th{width:1%;white-space:nowrap;font-weight:600;color:var(--muted);background:var(--code-bg)}.notabene-frontmatter td{color:var(--fg);word-break:break-word;white-space:pre-wrap;font-family:"SF Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}@media print{.notabene-frontmatter{max-width:none;padding:0 0 .8em}.notabene-frontmatter table{background:none}}</style>
+<div class="notabene-frontmatter"><table><tr><th scope="row">title</th><td>Sync service — architecture</td></tr><tr><th scope="row">author</th><td>Platform team</td></tr><tr><th scope="row">status</th><td>Draft — needs review</td></tr></table></div>
+
 <article class="markdown-body"></article>
 <script src="https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js" integrity="sha384-948ahk4ZmxYVYOc+rxN1H2gM1EJ2Duhp7uHtZ4WSLkV4Vtx5MUqnV+l7u9B+jFv+" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.13.0/highlight.min.js" integrity="sha384-UMsiOjbmGv1ol2vjUtOTDPN71jmOgxg9XMx1COgalJlvYvOoWBCdSHphcif+1FuY" crossorigin="anonymous"></script>
@@ -25,6 +28,13 @@
       .replace(/&/g, "&amp;").replace(/</g, "&lt;")
       .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
+  // The fence's language word, matching render.py's _has_mermaid: a ```mermaid
+  // fence (or ```mermaid with extra words) is a diagram. Both sides test the
+  // same thing, so the page never loads mermaid for a fence it renders as code
+  // and never renders code for a fence it loaded mermaid for.
+  function mermaidLang(lang) {
+    return String(lang || "").trim().split(/\s+/)[0].toLowerCase() === "mermaid";
+  }
   window.__notabenePageBoot = function (md, images) {
     var article = document.querySelector(".markdown-body");
     if (!article) return;
@@ -41,6 +51,12 @@
           emptyLangClass: "hljs",
           langPrefix: "hljs language-",
           highlight: function (code, lang) {
+            // markedHighlight walks EVERY code token before the renderer runs,
+            // so a mermaid fence reaches the renderer already escaped-and-
+            // highlighted unless we decline it here. Returning the source
+            // untouched leaves token.text as the raw diagram, which is what
+            // mermaid needs; the `` code renderer below turns it into a div.
+            if (mermaidLang(lang)) return code;
             var language = hljs.getLanguage(lang) ? lang : "plaintext";
             return hljs.highlight(code, { language: language }).value;
           },
@@ -49,6 +65,16 @@
       m.setOptions({ gfm: true, breaks: false });
       m.use({
         renderer: {
+          code: function (o) {
+            // ```mermaid is a diagram, not source code: hand mermaid a plain
+            // div and let the lazy loader in the page swap in the SVG. False
+            // would fall back to markedHighlight's highlighted <pre><code>,
+            // which is exactly what we are replacing.
+            if (mermaidLang(o && o.lang)) {
+              return '<div class="notabene-mermaid">' + esc((o && o.text) || "") + "</div>";
+            }
+            return false;
+          },
           image: function (o) {
             var href = o.href || "";
             var src = Object.prototype.hasOwnProperty.call(images, href) ? images[href] : href;
@@ -70,8 +96,10 @@
   };
 })();
 
-window.__notabenePageBoot("# Sync service — architecture\n\nThe sync service keeps a document cache per tenant and replays queued\nmutations when a client reconnects.\n\n## API\n\n`POST /v1/sync` accepts a mutation batch and returns the committed cursor.\nClients retry with exponential backoff; a rejected batch returns the\nlast known cursor and the client re-reads before sending again.\n\n## Requests\n\n| Endpoint | Method | Limit |\n| --- | --- | --- |\n| `/v1/sync` | POST | 200 batches/min |\n| `/v1/sync/{cursor}` | GET | 600 req/min |\n| `/v1/blob` | PUT | 20 MB per object |\n\nThe sync endpoint returns 429 above 200 batches per minute and the client\nhonours `Retry-After`.\n\n## Error rate\n\n| Service | Error rate | p99 |\n| --- | --- | --- |\n| sync | 42% | 180 ms |\n| blob | 0.4% | 210 ms |\n\nA failed batch leaves the cursor uncommitted and is retried by the client.\n",{});</script>
-<script src="https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@1.0.1/skills/notabene/assets/tinyasr-client.js" integrity="sha384-EdCo2IlvJOfGmnX7pnGjccte/syJPXvGof+faWxN1Trur/4nk0N/a/jWPwCW+xNf" crossorigin="anonymous"></script>
-<script src="https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@1.0.1/skills/notabene/assets/annotate.js" integrity="sha384-dnPdxkRVYgF3lDRgEUeIXRML5HCItLejDSTqEZ1APIJzHjYkj0gHpO1dKRkycy/N" crossorigin="anonymous"></script>
+window.__notabenePageBoot("# Sync service — architecture\n\nThe sync service keeps a document cache per tenant and replays queued\nmutations when a client reconnects.\n\n## API\n\n`POST /v1/sync` accepts a mutation batch and returns the committed cursor.\nClients retry with exponential backoff; a rejected batch returns the\nlast known cursor and the client re-reads before sending again.\n\n## Flow\n\n```mermaid\nflowchart TD\n    A[\"1\\. Client sends batch\"] --> B[\"2\\. Server commits cursor\"]\n    B --> C[\"3\\. Client re-reads\"]\n    C --> A\n```\n\n## Requests\n\n| Endpoint | Method | Limit |\n| --- | --- | --- |\n| `/v1/sync` | POST | 200 batches/min |\n| `/v1/sync/{cursor}` | GET | 600 req/min |\n| `/v1/blob` | PUT | 20 MB per object |\n\nThe sync endpoint returns 429 above 200 batches per minute and the client\nhonours `Retry-After`.\n\n## Error rate\n\n| Service | Error rate | p99 |\n| --- | --- | --- |\n| sync | 42% | 180 ms |\n| blob | 0.4% | 210 ms |\n\nA failed batch leaves the cursor uncommitted and is retried by the client.\n",{});</script>
+<style>.notabene-mermaid{overflow-x:auto;margin:1.2em 0;text-align:center}.notabene-mermaid:not([data-processed]){font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre;text-align:left;padding:.8em 1em;border:1px solid rgba(127,127,127,.28);border-radius:6px;overflow-x:auto}</style>
+<script>(function(){try{if(window.__notabeneMermaidArmed)return;var els=document.querySelectorAll('.notabene-mermaid');if(!els.length)return;window.__notabeneMermaidArmed=true;var s=document.createElement('script');s.src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js";s.integrity="sha384-rbtjAdnIQE/aQJGEgXrVUlMibdfTSa4PQju4HDhN3sR2PmaKFzhEafuePsl9H/9I";s.crossOrigin='anonymous';s.onload=function(){try{if(!window.mermaid||!window.mermaid.render)return;var dark=!!(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);var init={startOnLoad:false};try{var cs=getComputedStyle(document.documentElement);var cv=function(n,f){var v=(cs.getPropertyValue(n)||'').trim();return v||f;};init={startOnLoad:false,theme:dark?'dark':'default',themeVariables:{background:cv('--bg',dark?'#191919':'#ffffff'),primaryColor:cv('--block-bg',dark?'#252525':'#f7f6f3'),primaryTextColor:cv('--fg',dark?'#d4d4d2':'#37352f'),primaryBorderColor:cv('--border-strong',dark?'#ffffff26':'#37352f2e'),secondaryColor:cv('--block-bg',dark?'#252525':'#f7f6f3'),secondaryTextColor:cv('--fg',dark?'#d4d4d2':'#37352f'),tertiaryColor:cv('--bg',dark?'#191919':'#ffffff'),lineColor:cv('--fg',dark?'#d4d4d2':'#37352f'),textColor:cv('--muted',dark?'#9b9b98':'#787066'),fontFamily:'\"SF Mono\",ui-monospace,SFMono-Regular,Menlo,Consolas,\"Liberation Mono\",monospace',fontSize:'14px'}};}catch(e){}window.mermaid.initialize(init);var es=document.querySelectorAll('.notabene-mermaid');for(var i=0;i<es.length;i++){(function(el,n){var txt=el.textContent||'';try{var out=window.mermaid.render('notabene-mermaid-'+(n+1),txt);var done=function(res){var svg=res;if(res&&typeof res==='object'){svg=res.svg;}if(typeof svg!=='string'||!svg){return;}el.innerHTML=svg;if(res&&typeof res.bindFunctions==='function'){try{res.bindFunctions(el);}catch(e){}}el.setAttribute('data-processed','1');};if(out&&typeof out.then==='function'){out.then(done,function(){});}else{done(out);}}catch(e){}})(es[i],i);}}catch(e){}};s.onerror=function(){};(document.head||document.documentElement).appendChild(s);}catch(e){}})();</script>
+<script src="https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@1.0.2/skills/notabene/assets/tinyasr-client.js" integrity="sha384-VM6dOu87nSNQ3Y7PVwfz/Hg5EQN2VVJgnVi0bpShAvm7ImevpX+ADxWNjvz1+e/X" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/gh/leshchenko1979/notabene@1.0.2/skills/notabene/assets/annotate.js" integrity="sha384-GY+/vi8sFR6fwYPlYMoELpqWHrvfxZbiNR4L6MdGYlm038D7tiB/869R9m6eG/hl" crossorigin="anonymous"></script>
 </body>
 </html>

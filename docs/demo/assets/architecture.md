@@ -1,3 +1,9 @@
+---
+title: Sync service — architecture
+author: Platform team
+status: Draft — needs review
+---
+
 # Sync service — architecture
 
 The sync service keeps a document cache per tenant and replays queued
@@ -8,6 +14,15 @@ mutations when a client reconnects.
 `POST /v1/sync` accepts a mutation batch and returns the committed cursor.
 Clients retry with exponential backoff; a rejected batch returns the
 last known cursor and the client re-reads before sending again.
+
+## Flow
+
+```mermaid
+flowchart TD
+    A["1. Client sends batch"] --> B["2. Server commits cursor"]
+    B --> C["3. Client re-reads"]
+    C --> A
+```
 
 ## Requests
 
