@@ -1,3 +1,9 @@
+---
+title: notabene — live demo
+author: Alexey Leshchenko
+status: live
+---
+
 # notabene — live demo
 
 This page was rendered from a Markdown file by `nb`. It is the real annotation
@@ -50,6 +56,31 @@ Inline code like `--out /tmp/page.html`, **bold**, *italic*, and a
 [link back to the repo](https://github.com/leshchenko1979/notabene).
 
 > A blockquote to show the typography.
+
+## Comparison
+
+Select a cell in this table to see a note come out addressed — the export names the table, the
+row and the column, not just the bare quoted number:
+
+| Plan | Renewal rate | Seats |
+| --- | --- | --- |
+| Starter | 4% | 3 |
+| Enterprise | 42% | 50 |
+
+## Diagrams
+
+A mermaid fence is drawn by mermaid.js in a ninth lazy request, and it follows the page's own
+theme — dark here, dark diagrams:
+
+```mermaid
+flowchart TD
+    A["1. Select text"] --> B["2. Write or dictate a note"]
+    B --> C["3. Press Copy for agent"]
+    C --> D["4. Agent edits the file"]
+```
+
+Numbers at the start of a label are literal text, not a markdown list — the renderer escapes them
+so mermaid does not print `Unsupported markdown: list` into the diagram.
 
 ## Try it for real
 
